@@ -5,7 +5,7 @@ using Docket.Core;
 // The imperative shell: argument parsing, git ls-files, file reads and writes, output, exit code. Every rule is in Core/.
 
 const string Usage = """
-    docket check    [--repo <dir>] [--baseline <file>] [--require-frontmatter] [--graph <out.json>] [--errors-only]
+    docket check    [--repo <dir>] [--baseline <file>] [--since <rev>] [--require-frontmatter] [--graph <out.json>] [--errors-only]
     docket baseline [--repo <dir>] [--baseline <file>]
     docket migrate  [--repo <dir>] [--write]
 
@@ -16,6 +16,7 @@ const string Usage = """
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
+      --since                also check decision ids are permanent against this revision (a branch, tag or SHA)
       --require-frontmatter  a doc without frontmatter is an error, as if .docket.json said so
       --graph                also write the graph as JSON to this path
       --errors-only          print errors, not warnings
@@ -35,6 +36,7 @@ var verb = args[0];
 var repo = Directory.GetCurrentDirectory();
 string? graphOut = null;
 string? baselineArg = null;
+string? since = null;
 var requireFrontmatter = false;
 var errorsOnly = false;
 var write = false;
@@ -47,6 +49,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--baseline" when verb is "check" or "baseline" && i + 1 < args.Length:
             baselineArg = args[++i];
+            break;
+        case "--since" when verb == "check" && i + 1 < args.Length:
+            since = args[++i];
             break;
         case "--graph" when verb == "check" && i + 1 < args.Length:
             graphOut = args[++i];
@@ -83,6 +88,22 @@ string Read(string path) => File.ReadAllText(Path.Combine(repo, path));
 var options = config.ToOptions(requireFrontmatter);
 var graph = DocketRun.Check(files, Read, options);
 var baselinePath = baselineArg ?? config.Baseline;
+
+if (since is not null)
+{
+    try
+    {
+        var (baseFiles, readBase) = RepoFiles.AtRevision(repo, since);
+        var before = DocketRun.Check(baseFiles, readBase, options);
+        var permanence = Permanence.Check(before, graph, since);
+        graph = graph with { Diagnostics = [.. graph.Diagnostics, .. permanence] };
+    }
+    catch (InvalidOperationException ex)
+    {
+        Console.Error.WriteLine($"docket: --since {since}: {ex.Message}");
+        return 2;
+    }
+}
 
 switch (verb)
 {

@@ -27,8 +27,11 @@ public sealed record Frontmatter(
     int Line
 );
 
-/// <summary>A <c>Decision N</c> heading. <see cref="SupersededBy"/> is the raw reference after <c>Superseded-by:</c>.</summary>
-public sealed record DecisionHeading(int Number, int Line, string? SupersededBy, int? SupersededLine = null);
+/// <summary>
+/// A <c>Decision N</c> heading. <see cref="SupersededBy"/> is the raw reference after <c>Superseded-by:</c>.
+/// <see cref="Title"/> is the heading's rendered text.
+/// </summary>
+public sealed record DecisionHeading(int Number, int Line, string? SupersededBy, int? SupersededLine = null, string Title = "");
 
 /// <summary>A markdown link or image whose URL is not absolute. <see cref="Url"/> is as written.</summary>
 public sealed record RelativeLink(string Url, int Line);
@@ -50,7 +53,7 @@ public sealed record ParsedDoc(
 /// <summary>A document in the graph. <see cref="Provisional"/> is true when the id was derived from the path.</summary>
 public sealed record DocNode(string Id, string Path, string? Type, string? Status, bool Provisional, IReadOnlyList<int> Issues);
 
-public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy);
+public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "");
 
 /// <summary>An edge. <see cref="Kind"/> is <c>link</c>, <c>ref</c>, or <c>relation:&lt;name&gt;</c>.</summary>
 public sealed record Edge(string From, string To, string Kind);

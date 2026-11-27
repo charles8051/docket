@@ -14,6 +14,9 @@ The files stay the source of truth. The graph is generated from them on every ru
   `Superseded-by: [[payments-adr/D7]]` under it marks it superseded.
 - **References.** `[[payments-adr]]` and `[[payments-adr/D3]]` in prose must resolve. So must typed relations in
   frontmatter. Citing a superseded decision is a warning.
+- **Permanence.** With `--since <rev>`, a decision that existed there may not be deleted unless it was already
+  superseded, and may not be renumbered. A doc's `id` may not change. Rewording is fine: git keeps the old text, so
+  decision records do not have to be append-only.
 
 ```yaml
 ---
@@ -39,7 +42,9 @@ jobs:
       - uses: charles8051/docket@v0.2.0 # or the tag's commit SHA, so a moved tag cannot change what runs
 ```
 
-The action runs `docket check` from its own source at the pinned tag, so CI needs no package feed. A private
+The action runs `docket check` from its own source at the pinned tag, so CI needs no package feed. On a pull
+request it also fetches the base branch and checks decision permanence against it (input `since`, default `auto`;
+`none` turns it off). A private
 repository using it must be owned by the same account, and this repository's Actions access must be set to allow
 repositories owned by that user.
 

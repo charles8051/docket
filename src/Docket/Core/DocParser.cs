@@ -168,7 +168,8 @@ public static partial class DocParser
             var heading = headings[i];
             if (heading.Level is < 2 or > 4)
                 continue;
-            var match = DecisionTitle().Match(InlineText(heading.Inline));
+            var title = InlineText(heading.Inline);
+            var match = DecisionTitle().Match(title);
             if (!match.Success)
                 continue;
 
@@ -197,7 +198,7 @@ public static partial class DocParser
                 break;
             }
 
-            decisions.Add(new DecisionHeading(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), heading.Line + 1, supersededBy, supersededLine));
+            decisions.Add(new DecisionHeading(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), heading.Line + 1, supersededBy, supersededLine, title.Trim()));
         }
 
         return decisions;

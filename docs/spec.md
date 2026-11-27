@@ -111,9 +111,33 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK021` | error | A relative link's `#anchor` matches no heading in the target |
 | `DK022` | warning | A relative link climbs above the repository root, so it cannot be checked |
 | `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
+| `DK040` | error, with `--since` | A decision on the base revision, not superseded there, is gone |
+| `DK041` | error, with `--since` | A decision's title now sits under a different number: it was renumbered |
+| `DK042` | error, with `--since` | A doc at the same path declares a different `id` than on the base revision |
 
 A diagnostic's identity is `Code::Path::Subject`, where the subject is the thing it is about: the link as written, the
 id, or `frontmatter`. Identities carry no line numbers.
+
+## Decision permanence
+
+A decision id is permanent. With `--since <rev>`, `check` compares the decisions at that revision with the decisions
+now:
+
+- **Deleting** a decision is an error (`DK040`) unless it was already superseded at the base revision. To retire one,
+  mark it `Superseded-by:` and merge that. It can be deleted in a later change. Deleting a whole doc counts as deleting
+  each of its live decisions.
+- **Renumbering** is an error (`DK041`). A decision is matched across revisions by its title, the heading text after
+  `Decision <N>`, folded for case and spacing. A decision whose title now sits under another number was renumbered.
+- **Changing a doc's declared `id`** is an error (`DK042`), reported once. Its decisions are compared under the new id,
+  so the same change is not reported again per decision. Giving a provisional doc its first declared id is not a
+  change.
+- **Rewording** a decision, its title or its body, is allowed. Git keeps the old text, so decisions do not have to be
+  append-only. Adding decisions and moving docs are allowed too.
+
+A bare `## Decision 3` heading has no title to match by, so only its absence is checked.
+
+The base revision is read from git (`git ls-tree` and `git cat-file`), not from the working tree. The action passes the
+pull request's base branch automatically.
 
 ## Configuration
 
