@@ -10,7 +10,8 @@ namespace Docket.Core;
 ///   "requireFrontmatter": true,
 ///   "baseline": ".docket-baseline.txt",
 ///   "frontmatterExempt": [ { "path": ".claude/", "reason": "..." } ],
-///   "typeRules": [ { "path": "handbook/", "type": "guide" } ]
+///   "typeRules": [ { "path": "handbook/", "type": "guide" } ],
+///   "types": { "adr": { "decisions": true }, "guide": {} }
 /// }
 /// </code>
 /// </summary>
@@ -18,7 +19,8 @@ public sealed record DocketConfig(
     bool RequireFrontmatter,
     string? Baseline,
     IReadOnlyList<DocketConfig.Exemption> FrontmatterExempt,
-    IReadOnlyList<TypeRule> TypeRules
+    IReadOnlyList<TypeRule> TypeRules,
+    IReadOnlyDictionary<string, TypeSpec>? Types = null
 )
 {
     public const string FileName = ".docket.json";
@@ -29,10 +31,11 @@ public sealed record DocketConfig(
 
     /// <param name="forceRequireFrontmatter">The CLI flag. It can turn the requirement on, never off.</param>
     public CheckOptions ToOptions(bool forceRequireFrontmatter = false) =>
-        new(RequireFrontmatter || forceRequireFrontmatter, FrontmatterExempt.Select(e => e.Path).ToList(), TypeRules);
+        new(RequireFrontmatter || forceRequireFrontmatter, FrontmatterExempt.Select(e => e.Path).ToList(), TypeRules, Types);
 
     /// <exception cref="FormatException">
-    /// The JSON is malformed, an exemption has no path or no reason, or a type rule names an unknown type.
+    /// The JSON is malformed, an exemption has no path or no reason, a declared type name is not kebab-case, or a type
+    /// rule names a type the repo does not have.
     /// </exception>
     public static DocketConfig Parse(string json)
     {
@@ -54,21 +57,46 @@ public sealed record DocketConfig(
             exempt.Add(new Exemption(e.Path, e.Reason));
         }
 
+        // A repo that declares types replaces the default list rather than adding to it, so it says exactly which kinds
+        // of document it has. An empty declaration is a mistake, not a request for no types.
+        Dictionary<string, TypeSpec>? types = null;
+        if (raw?.Types is { } declared)
+        {
+            if (declared.Count == 0)
+                throw new FormatException($"{FileName}: `types` is empty; omit it to use the defaults");
+            types = new Dictionary<string, TypeSpec>(StringComparer.Ordinal);
+            foreach (var (name, spec) in declared)
+            {
+                if (!Schema.IsDocId(name))
+                    throw new FormatException($"{FileName}: type name `{name}` is not lowercase kebab-case");
+                types[name] = new TypeSpec(spec?.Decisions ?? false);
+            }
+        }
+
+        var known = (IReadOnlyDictionary<string, TypeSpec>?)types ?? Schema.DefaultTypes;
         var rules = new List<TypeRule>();
         foreach (var r in raw?.TypeRules ?? [])
         {
             if (string.IsNullOrWhiteSpace(r.Path) || string.IsNullOrWhiteSpace(r.Type))
                 throw new FormatException($"{FileName}: every typeRules entry needs a path and a type");
-            if (!Schema.Types.Contains(r.Type))
-                throw new FormatException($"{FileName}: typeRules type `{r.Type}` is not one of {string.Join(", ", Schema.Types)}");
+            if (!known.ContainsKey(r.Type))
+                throw new FormatException($"{FileName}: typeRules type `{r.Type}` is not one of {string.Join(", ", known.Keys)}");
             rules.Add(new TypeRule(r.Path, r.Type));
         }
 
         var baseline = string.IsNullOrWhiteSpace(raw?.Baseline) ? null : raw!.Baseline;
-        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules);
+        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types);
     }
 
-    private sealed record Raw(bool? RequireFrontmatter, string? Baseline, List<RawExemption>? FrontmatterExempt, List<RawRule>? TypeRules);
+    private sealed record Raw(
+        bool? RequireFrontmatter,
+        string? Baseline,
+        List<RawExemption>? FrontmatterExempt,
+        List<RawRule>? TypeRules,
+        Dictionary<string, RawType?>? Types
+    );
+
+    private sealed record RawType(bool? Decisions);
 
     private sealed record RawExemption(string? Path, string? Reason);
 

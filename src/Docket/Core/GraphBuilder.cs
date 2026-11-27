@@ -20,6 +20,23 @@ public static partial class GraphBuilder
         foreach (var doc in docs)
         {
             var docId = nodes[doc].Id;
+
+            // Decisions are permanent, so only a type meant to hold them may. They still get ids here, so a reference to
+            // one keeps resolving while the doc is fixed. An unknown type is DK005's to report, not this rule's.
+            var type = nodes[doc].Type ?? options.TypeOf(doc.Path);
+            if (doc.Decisions.Count > 0 && options.EffectiveTypes.TryGetValue(type, out var spec) && !spec.Decisions)
+            {
+                diagnostics.Add(
+                    Error(
+                        "DK031",
+                        doc.Path,
+                        doc.Decisions[0].Line,
+                        "decisions",
+                        $"this `{type}` declares {doc.Decisions.Count} decision(s), but `{type}` does not hold decisions; move them to a decision record, or give `{type}` `decisions: true` in .docket.json"
+                    )
+                );
+            }
+
             foreach (var group in doc.Decisions.GroupBy(d => d.Number))
             {
                 var first = group.First();
@@ -111,8 +128,8 @@ public static partial class GraphBuilder
 
             if (fm.Type is null)
                 diagnostics.Add(Error("DK002", doc.Path, fm.Line, "type", "frontmatter has no `type`"));
-            else if (!Schema.Types.Contains(fm.Type))
-                diagnostics.Add(Error("DK005", doc.Path, fm.Line, $"type.{fm.Type}", $"unknown type `{fm.Type}`; expected one of {string.Join(", ", Schema.Types)}"));
+            else if (!options.EffectiveTypes.ContainsKey(fm.Type))
+                diagnostics.Add(Error("DK005", doc.Path, fm.Line, $"type.{fm.Type}", $"unknown type `{fm.Type}`; expected one of {string.Join(", ", options.EffectiveTypes.Keys)}"));
 
             if (fm.Id is null)
             {

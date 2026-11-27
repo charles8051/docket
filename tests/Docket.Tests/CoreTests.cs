@@ -222,7 +222,7 @@ public sealed class CoreTests
     [Fact]
     public void Decision_headings_become_decision_ids()
     {
-        var graph = Run(("docs/b.md", Doc("b-adr", body: "## Decision 1 — Only\n")), ("docs/a.md", Doc("a", body: Adr.Replace("b-adr/D1", "a/D3"))));
+        var graph = Run(("docs/b.md", Doc("b-adr", type: "feature-adr", body: "## Decision 1 — Only\n")), ("docs/a.md", Doc("a", type: "feature-adr", body: Adr.Replace("b-adr/D1", "a/D3"))));
         graph.Decisions.Select(d => d.Id).Should().BeEquivalentTo(["a/D1", "a/D2", "a/D3", "b-adr/D1"]);
         graph.Decisions.Single(d => d.Id == "a/D2").SupersededBy.Should().Be("a/D3");
     }
@@ -230,14 +230,14 @@ public sealed class CoreTests
     [Fact]
     public void A_repeated_decision_number_is_DK030()
     {
-        var graph = Run(("docs/a.md", Doc("a", body: "## Decision 1 — X\n\n## Decision 1 — Y\n")));
+        var graph = Run(("docs/a.md", Doc("a", type: "feature-adr", body: "## Decision 1 — X\n\n## Decision 1 — Y\n")));
         graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK030" && d.Subject == "D1");
     }
 
     [Fact]
     public void A_reference_to_a_known_doc_and_decision_resolves()
     {
-        var graph = Run(("docs/a.md", Doc("a", body: "See [[b-adr]] and [[b-adr/D1]].")), ("docs/b.md", Doc("b-adr", body: "## Decision 1 — X\n")));
+        var graph = Run(("docs/a.md", Doc("a", body: "See [[b-adr]] and [[b-adr/D1]].")), ("docs/b.md", Doc("b-adr", type: "feature-adr", body: "## Decision 1 — X\n")));
         Codes(graph).Should().BeEmpty();
         graph.Edges.Should().Contain(new Edge("a", "b-adr/D1", "ref"));
     }
@@ -245,7 +245,7 @@ public sealed class CoreTests
     [Fact]
     public void A_reference_to_an_unknown_doc_is_DK010_and_to_an_unknown_decision_DK011()
     {
-        var graph = Run(("docs/a.md", Doc("a", body: "[[nope]] [[b-adr/D9]]")), ("docs/b.md", Doc("b-adr", body: "## Decision 1 — X\n")));
+        var graph = Run(("docs/a.md", Doc("a", body: "[[nope]] [[b-adr/D9]]")), ("docs/b.md", Doc("b-adr", type: "feature-adr", body: "## Decision 1 — X\n")));
         Codes(graph).Should().BeEquivalentTo(["DK010", "DK011"]);
     }
 
@@ -279,7 +279,7 @@ public sealed class CoreTests
     [Fact]
     public void A_reference_to_a_superseded_decision_is_a_DK013_warning()
     {
-        var graph = Run(("docs/b.md", Doc("b-adr", body: Adr)), ("docs/a.md", Doc("a", body: "[[b-adr/D2]]")));
+        var graph = Run(("docs/b.md", Doc("b-adr", type: "feature-adr", body: Adr)), ("docs/a.md", Doc("a", body: "[[b-adr/D2]]")));
         Codes(graph).Should().BeEmpty();
         graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK013" && d.Path == "docs/a.md");
     }
@@ -287,16 +287,16 @@ public sealed class CoreTests
     [Fact]
     public void A_superseded_by_that_does_not_resolve_is_DK012()
     {
-        var graph = Run(("docs/a.md", Doc("a", body: "## Decision 1 — X\n\nSuperseded-by: [[a/D7]]\n")));
+        var graph = Run(("docs/a.md", Doc("a", type: "feature-adr", body: "## Decision 1 — X\n\nSuperseded-by: [[a/D7]]\n")));
         Codes(graph).Should().Equal("DK011");
-        var plain = Run(("docs/a.md", Doc("a", body: "## Decision 1 — X\n\nSuperseded-by: Decision 7\n")));
+        var plain = Run(("docs/a.md", Doc("a", type: "feature-adr", body: "## Decision 1 — X\n\nSuperseded-by: Decision 7\n")));
         Codes(plain).Should().Equal("DK012");
     }
 
     [Fact]
     public void Relations_resolve_or_are_DK012()
     {
-        var ok = Run(("docs/a.md", Doc("a", extra: "relations:\n  supersedes: [b, b/D1]\n")), ("docs/b.md", Doc("b", body: "## Decision 1 — X\n")));
+        var ok = Run(("docs/a.md", Doc("a", extra: "relations:\n  supersedes: [b, b/D1]\n")), ("docs/b.md", Doc("b", type: "feature-adr", body: "## Decision 1 — X\n")));
         Codes(ok).Should().BeEmpty();
         ok.Edges.Should().Contain(new Edge("a", "b", "relation:supersedes"));
 

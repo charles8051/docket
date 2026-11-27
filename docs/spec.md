@@ -41,6 +41,9 @@ issues: [620, 2307]       # optional. Issue numbers in this repo.
 | `index` | `INDEX.md` and similar maps |
 | `template` | `docs/templates/` |
 
+These are the default types. A repo can declare its own instead (see Configuration). Of the defaults, only `adr`,
+`feature-adr` and `service-adr` may hold decisions.
+
 The relation names are `supersedes`, `implements`, `depends-on` and `related`. An unknown relation name is an error,
 so a typo cannot create a relation nobody checks.
 
@@ -119,6 +122,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK022` | warning | A relative link climbs above the repository root, so it cannot be checked |
 | `DK023` | error | A relative link to a non-markdown file pins a line (`#L54`, `#L54-L60`) |
 | `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
+| `DK031` | error | A doc declares decisions, but its type does not hold decisions. Reported once per doc |
 | `DK040` | error, with `--since` | A decision on the base revision, not superseded there, is gone |
 | `DK041` | error, with `--since` | A decision's title now sits under a different number: it was renumbered |
 | `DK042` | error, with `--since` | A doc at the same path declares a different `id` than on the base revision |
@@ -156,9 +160,28 @@ pull request's base branch automatically.
 | `requireFrontmatter` | `DK001` is an error. The `--require-frontmatter` flag can turn this on, never off. |
 | `baseline` | The baseline file `check` compares against, relative to the repository root |
 | `frontmatterExempt` | `{ "path", "reason" }` entries. These docs need no frontmatter. They are still parsed and their links still checked. |
-| `typeRules` | `{ "path", "type" }` entries, tried in order before the default type convention |
+| `typeRules` | `{ "path", "type" }` entries, tried in order before the default type convention. Each type must be one the repo has |
+| `types` | The repo's document types, as `{ "name": { "decisions": true } }`. Declaring them replaces the default list. `decisions` defaults to `false` |
 
 A `path` ending in `/` is a folder prefix. Anything else is an exact path.
+
+## Document types
+
+docket bakes in no taxonomy. It has one concept, a type's capability to hold decisions, and a default list of types
+for repos that declare none. A repo with RFCs and postmortems declares exactly those:
+
+```json
+"types": {
+  "rfc": { "decisions": true },
+  "postmortem": {},
+  "guide": {}
+}
+```
+
+A doc whose `type` is not declared is `DK005`. A doc that declares decisions in a type without the capability is
+`DK031`. Its decisions still get ids, so references to them keep resolving while it is fixed. Decisions are
+permanent, so this keeps them in the documents meant to hold them, and leaves living documents such as specs free to
+be rewritten.
 
 ## The baseline
 

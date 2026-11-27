@@ -5,18 +5,22 @@ namespace Docket.Core;
 /// <summary>The closed vocabularies and the id rules from the spec.</summary>
 public static partial class Schema
 {
-    public static readonly IReadOnlySet<string> Types = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>
+    /// The document types a repo gets when its <c>.docket.json</c> declares none. Only the decision-record types may
+    /// hold <c>Decision N</c> headings.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, TypeSpec> DefaultTypes = new Dictionary<string, TypeSpec>(StringComparer.Ordinal)
     {
-        "adr",
-        "feature-spec",
-        "feature-adr",
-        "service-spec",
-        "service-adr",
-        "exploration",
-        "runbook",
-        "guide",
-        "index",
-        "template",
+        ["adr"] = new(Decisions: true),
+        ["feature-spec"] = new(Decisions: false),
+        ["feature-adr"] = new(Decisions: true),
+        ["service-spec"] = new(Decisions: false),
+        ["service-adr"] = new(Decisions: true),
+        ["exploration"] = new(Decisions: false),
+        ["runbook"] = new(Decisions: false),
+        ["guide"] = new(Decisions: false),
+        ["index"] = new(Decisions: false),
+        ["template"] = new(Decisions: false),
     };
 
     public static readonly IReadOnlySet<string> Relations = new HashSet<string>(StringComparer.Ordinal)

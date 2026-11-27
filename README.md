@@ -67,13 +67,20 @@ Then add `.docket.json` at the repository root:
     { "path": "README.md", "reason": "The landing page." },
     { "path": "vendor/", "reason": "Third-party files." }
   ],
+  "types": {
+    "adr": { "decisions": true },
+    "runbook": {},
+    "guide": {}
+  },
   "typeRules": [
     { "path": "handbook/", "type": "runbook" }
   ]
 }
 ```
 
-A path ending in `/` is a folder prefix. Anything else is an exact path. Every exemption needs a reason. An unknown key
+`types` is optional. Without it, docket uses its default list, in which only the ADR types may hold decisions.
+Declaring it replaces that list, so a repo names exactly the kinds of document it has. A path ending in `/` is a
+folder prefix. Anything else is an exact path. Every exemption needs a reason. An unknown key
 is an error, so a typo cannot switch a check off.
 
 With a baseline, `check` passes only when the current errors match the file exactly. A new error fails. So does a

@@ -74,18 +74,25 @@ public sealed record DocGraph(
 /// Exempt docs are still parsed and their links still checked. Only DK001 is skipped.
 /// </param>
 /// <param name="TypeRules">Repo-specific types, tried in order before <see cref="TypeConvention"/>.</param>
+/// <param name="Types">The repo's document types and what each may hold. Null means <see cref="Schema.DefaultTypes"/>.</param>
 public sealed record CheckOptions(
     bool RequireFrontmatter = false,
     IReadOnlyList<string>? FrontmatterExempt = null,
-    IReadOnlyList<TypeRule>? TypeRules = null
+    IReadOnlyList<TypeRule>? TypeRules = null,
+    IReadOnlyDictionary<string, TypeSpec>? Types = null
 )
 {
+    public IReadOnlyDictionary<string, TypeSpec> EffectiveTypes => Types ?? Schema.DefaultTypes;
+
     public bool IsExempt(string path) => FrontmatterExempt is { } exempt && exempt.Any(e => PathRule.Matches(e, path));
 
     /// <summary>The type a doc at <paramref name="path"/> gets when its frontmatter is written for it.</summary>
     public string TypeOf(string path) =>
         TypeRules?.FirstOrDefault(r => PathRule.Matches(r.Path, path))?.Type ?? TypeConvention.Of(path);
 }
+
+/// <summary>What a document type may hold. <see cref="Decisions"/>: it may declare <c>Decision N</c> headings.</summary>
+public sealed record TypeSpec(bool Decisions);
 
 /// <summary>A repo's own type for a path. <see cref="Path"/> follows <see cref="PathRule"/>.</summary>
 public sealed record TypeRule(string Path, string Type);
