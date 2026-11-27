@@ -80,8 +80,9 @@ A heading of the form `Decision <N>` at levels 2 to 4 declares decision `<doc-id
 `search-adr/D3`. `N` runs from 1 to 999999. The numbers already in the docs become the IDs, so no decision is
 renumbered.
 
-A decision is superseded when a line in its section starts `Superseded-by:` followed by a reference. A superseded
-decision is never deleted.
+A decision is superseded when a line in its section starts `Superseded-by:` followed by a reference. A live decision
+is never deleted. Once a decision is superseded on the base revision, a later change may delete it (see Decision
+permanence).
 
 ## References
 
