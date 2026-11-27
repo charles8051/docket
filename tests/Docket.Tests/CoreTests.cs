@@ -1,22 +1,22 @@
 using FluentAssertions;
-using DocGraph.Core;
+using Docket.Core;
 
-namespace DocGraph.Tests;
+namespace Docket.Tests;
 
 /// <summary>Every rule in the doc graph core, on in-memory documents. No filesystem, no git.</summary>
-public sealed class DocGraphCoreTests
+public sealed class CoreTests
 {
-    private static global::DocGraph.Core.DocGraph Run(params (string Path, string Text)[] docs) =>
+    private static global::Docket.Core.DocGraph Run(params (string Path, string Text)[] docs) =>
         RunWith(new CheckOptions(), [], docs);
 
-    private static global::DocGraph.Core.DocGraph RunWith(CheckOptions options, string[] otherFiles, params (string Path, string Text)[] docs)
+    private static global::Docket.Core.DocGraph RunWith(CheckOptions options, string[] otherFiles, params (string Path, string Text)[] docs)
     {
         var files = docs.Select(d => d.Path).Concat(otherFiles).ToList();
         var texts = docs.ToDictionary(d => d.Path, d => d.Text, StringComparer.Ordinal);
-        return DocGraphRun.Check(files, p => texts[p], options);
+        return DocketRun.Check(files, p => texts[p], options);
     }
 
-    private static string[] Codes(global::DocGraph.Core.DocGraph graph, Severity severity = Severity.Error) =>
+    private static string[] Codes(global::Docket.Core.DocGraph graph, Severity severity = Severity.Error) =>
         graph.Diagnostics.Where(d => d.Severity == severity).Select(d => d.Code).ToArray();
 
     private static string Doc(string id, string type = "guide", string body = "", string extra = "") =>
@@ -44,18 +44,18 @@ public sealed class DocGraphCoreTests
     }
 
     [Fact]
-    public void A_link_to_a_missing_heading_is_DG021()
+    public void A_link_to_a_missing_heading_is_DK021()
     {
         var graph = Run(("docs/a.md", Doc("a", body: "[x](b.md#gone)")), ("docs/b.md", Doc("b", body: "## The heading\n")));
-        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DG021" && d.Subject == "b.md#gone");
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK021" && d.Subject == "b.md#gone");
     }
 
     [Fact]
     public void A_repeated_heading_gets_a_numbered_anchor()
     {
         var body = "## Notes\n\n## Notes\n";
-        Run(("docs/a.md", Doc("a", body: "[x](#notes-1)\n\n" + body))).Diagnostics.Should().NotContain(d => d.Code == "DG021");
-        Run(("docs/a.md", Doc("a", body: "[x](#notes-2)\n\n" + body))).Diagnostics.Should().Contain(d => d.Code == "DG021");
+        Run(("docs/a.md", Doc("a", body: "[x](#notes-1)\n\n" + body))).Diagnostics.Should().NotContain(d => d.Code == "DK021");
+        Run(("docs/a.md", Doc("a", body: "[x](#notes-2)\n\n" + body))).Diagnostics.Should().Contain(d => d.Code == "DK021");
     }
 
     [Fact]
@@ -68,10 +68,10 @@ public sealed class DocGraphCoreTests
     // ------------------------------------------------------------------ file links
 
     [Fact]
-    public void A_link_to_a_missing_file_is_DG020()
+    public void A_link_to_a_missing_file_is_DK020()
     {
         var graph = Run(("docs/a.md", Doc("a", body: "[x](../src/Gone.cs)")));
-        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DG020" && d.Subject == "../src/Gone.cs");
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK020" && d.Subject == "../src/Gone.cs");
     }
 
     [Fact]
@@ -100,29 +100,29 @@ public sealed class DocGraphCoreTests
     }
 
     [Fact]
-    public void A_link_above_the_repo_root_is_a_DG022_warning_not_an_error()
+    public void A_link_above_the_repo_root_is_a_DK022_warning_not_an_error()
     {
         var graph = Run(("docs/a.md", Doc("a", body: "[x](../../other-repo/README.md)")));
         Codes(graph).Should().BeEmpty();
-        Codes(graph, Severity.Warning).Should().Contain("DG022");
+        Codes(graph, Severity.Warning).Should().Contain("DK022");
     }
 
     // ------------------------------------------------------------------ frontmatter and ids
 
     [Fact]
-    public void A_doc_without_frontmatter_gets_a_provisional_id_and_a_DG001_warning()
+    public void A_doc_without_frontmatter_gets_a_provisional_id_and_a_DK001_warning()
     {
         var graph = Run(("docs/adr/0022-release-pipeline.md", "# ADR\n"));
         Codes(graph).Should().BeEmpty();
-        Codes(graph, Severity.Warning).Should().Equal("DG001");
+        Codes(graph, Severity.Warning).Should().Equal("DK001");
         graph.Docs.Should().ContainSingle(d => d.Id == "adr-0022" && d.Provisional);
     }
 
     [Fact]
-    public void Require_frontmatter_makes_DG001_an_error()
+    public void Require_frontmatter_makes_DK001_an_error()
     {
         var graph = RunWith(new CheckOptions(RequireFrontmatter: true), [], ("docs/a.md", "# A\n"));
-        Codes(graph).Should().Equal("DG001");
+        Codes(graph).Should().Equal("DK001");
     }
 
     [Fact]
@@ -130,21 +130,21 @@ public sealed class DocGraphCoreTests
     {
         var graph = Run(("skills/x/SKILL.md", "---\nname: verify\ndescription: thing\n---\n\n# X\n"));
         Codes(graph).Should().BeEmpty();
-        Codes(graph, Severity.Warning).Should().Equal("DG001");
+        Codes(graph, Severity.Warning).Should().Equal("DK001");
     }
 
     [Fact]
-    public void Invalid_yaml_is_DG002()
+    public void Invalid_yaml_is_DK002()
     {
         var graph = Run(("docs/a.md", "---\nid: [unclosed\n---\n# A\n"));
-        Codes(graph).Should().Contain("DG002");
+        Codes(graph).Should().Contain("DK002");
     }
 
     [Fact]
-    public void Missing_id_or_type_is_DG002()
+    public void Missing_id_or_type_is_DK002()
     {
-        Codes(Run(("docs/a.md", "---\ntype: guide\n---\n# A\n"))).Should().Contain("DG002");
-        Codes(Run(("docs/a.md", "---\nid: a\n---\n# A\n"))).Should().Contain("DG002");
+        Codes(Run(("docs/a.md", "---\ntype: guide\n---\n# A\n"))).Should().Contain("DK002");
+        Codes(Run(("docs/a.md", "---\nid: a\n---\n# A\n"))).Should().Contain("DK002");
     }
 
     [Theory]
@@ -153,20 +153,20 @@ public sealed class DocGraphCoreTests
     [InlineData("-leading")]
     [InlineData("trailing-")]
     [InlineData("double--hyphen")]
-    public void A_malformed_id_is_DG003(string id) => Codes(Run(("docs/a.md", Doc(id)))).Should().Contain("DG003");
+    public void A_malformed_id_is_DK003(string id) => Codes(Run(("docs/a.md", Doc(id)))).Should().Contain("DK003");
 
     [Fact]
-    public void A_duplicate_id_is_DG004()
+    public void A_duplicate_id_is_DK004()
     {
         var graph = Run(("docs/a.md", Doc("same")), ("docs/b.md", Doc("same")));
-        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DG004" && d.Path == "docs/b.md");
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK004" && d.Path == "docs/b.md");
     }
 
     [Fact]
-    public void An_unknown_type_or_relation_is_DG005()
+    public void An_unknown_type_or_relation_is_DK005()
     {
-        Codes(Run(("docs/a.md", Doc("a", type: "memo")))).Should().Contain("DG005");
-        Codes(Run(("docs/a.md", Doc("a", extra: "relations:\n  replaces: [b]\n")), ("docs/b.md", Doc("b")))).Should().Contain("DG005");
+        Codes(Run(("docs/a.md", Doc("a", type: "memo")))).Should().Contain("DK005");
+        Codes(Run(("docs/a.md", Doc("a", extra: "relations:\n  replaces: [b]\n")), ("docs/b.md", Doc("b")))).Should().Contain("DK005");
     }
 
     [Fact]
@@ -202,10 +202,10 @@ public sealed class DocGraphCoreTests
     }
 
     [Fact]
-    public void A_repeated_decision_number_is_DG030()
+    public void A_repeated_decision_number_is_DK030()
     {
         var graph = Run(("docs/a.md", Doc("a", body: "## Decision 1 — X\n\n## Decision 1 — Y\n")));
-        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DG030" && d.Subject == "D1");
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK030" && d.Subject == "D1");
     }
 
     [Fact]
@@ -217,24 +217,24 @@ public sealed class DocGraphCoreTests
     }
 
     [Fact]
-    public void A_reference_to_an_unknown_doc_is_DG010_and_to_an_unknown_decision_DG011()
+    public void A_reference_to_an_unknown_doc_is_DK010_and_to_an_unknown_decision_DK011()
     {
         var graph = Run(("docs/a.md", Doc("a", body: "[[nope]] [[b-adr/D9]]")), ("docs/b.md", Doc("b-adr", body: "## Decision 1 — X\n")));
-        Codes(graph).Should().BeEquivalentTo(["DG010", "DG011"]);
+        Codes(graph).Should().BeEquivalentTo(["DK010", "DK011"]);
     }
 
     [Fact]
-    public void A_malformed_reference_is_DG003_not_ignored()
+    public void A_malformed_reference_is_DK003_not_ignored()
     {
-        Codes(Run(("docs/a.md", Doc("a", body: "[[Not An Id]]")))).Should().Equal("DG003");
+        Codes(Run(("docs/a.md", Doc("a", body: "[[Not An Id]]")))).Should().Equal("DK003");
     }
 
     [Theory]
     [InlineData("[[a/D999999999999999999]]")]
     [InlineData("[[a/D0]]")]
     [InlineData("[[a--b]]")]
-    public void An_out_of_range_or_malformed_reference_is_DG003_not_a_crash(string body) =>
-        Codes(Run(("docs/a.md", Doc("a", body: body)))).Should().Equal("DG003");
+    public void An_out_of_range_or_malformed_reference_is_DK003_not_a_crash(string body) =>
+        Codes(Run(("docs/a.md", Doc("a", body: body)))).Should().Equal("DK003");
 
     [Fact]
     public void Issue_numbers_may_be_bare_yaml_integers_or_quoted()
@@ -251,31 +251,31 @@ public sealed class DocGraphCoreTests
     }
 
     [Fact]
-    public void A_reference_to_a_superseded_decision_is_a_DG013_warning()
+    public void A_reference_to_a_superseded_decision_is_a_DK013_warning()
     {
         var graph = Run(("docs/b.md", Doc("b-adr", body: Adr)), ("docs/a.md", Doc("a", body: "[[b-adr/D2]]")));
         Codes(graph).Should().BeEmpty();
-        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DG013" && d.Path == "docs/a.md");
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK013" && d.Path == "docs/a.md");
     }
 
     [Fact]
-    public void A_superseded_by_that_does_not_resolve_is_DG012()
+    public void A_superseded_by_that_does_not_resolve_is_DK012()
     {
         var graph = Run(("docs/a.md", Doc("a", body: "## Decision 1 — X\n\nSuperseded-by: [[a/D7]]\n")));
-        Codes(graph).Should().Equal("DG011");
+        Codes(graph).Should().Equal("DK011");
         var plain = Run(("docs/a.md", Doc("a", body: "## Decision 1 — X\n\nSuperseded-by: Decision 7\n")));
-        Codes(plain).Should().Equal("DG012");
+        Codes(plain).Should().Equal("DK012");
     }
 
     [Fact]
-    public void Relations_resolve_or_are_DG012()
+    public void Relations_resolve_or_are_DK012()
     {
         var ok = Run(("docs/a.md", Doc("a", extra: "relations:\n  supersedes: [b, b/D1]\n")), ("docs/b.md", Doc("b", body: "## Decision 1 — X\n")));
         Codes(ok).Should().BeEmpty();
         ok.Edges.Should().Contain(new Edge("a", "b", "relation:supersedes"));
 
         var bad = Run(("docs/a.md", Doc("a", extra: "relations:\n  implements: [missing]\n")));
-        Codes(bad).Should().Equal("DG012");
+        Codes(bad).Should().Equal("DK012");
     }
 
     // ------------------------------------------------------------------ path resolution

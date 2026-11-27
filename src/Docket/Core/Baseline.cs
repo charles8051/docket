@@ -1,4 +1,4 @@
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>
 /// The ratchet. A baseline lists known errors by identity (<c>Code::Path::Subject</c>), one per line. A check against
@@ -13,8 +13,8 @@ public static class Baseline
     }
 
     private const string Header =
-        "# docgraph baseline: known errors, one identity per line (Code::Path::Subject).\n"
-        + "# Regenerate with `docgraph baseline`. A check fails when an error is added, or fixed but still listed.\n";
+        "# docket baseline: known errors, one identity per line (Code::Path::Subject).\n"
+        + "# Regenerate with `docket baseline`. A check fails when an error is added, or fixed but still listed.\n";
 
     /// <summary>Identities from a baseline file. Blank lines and lines starting with <c>#</c> are ignored.</summary>
     public static IReadOnlyList<string> Parse(string text) =>

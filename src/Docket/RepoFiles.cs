@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using DocGraph.Core;
+using Docket.Core;
 
-namespace DocGraph;
+namespace Docket;
 
 /// <summary>Shell: the repo's files as git sees them (tracked, plus untracked files that are not ignored).</summary>
 public static class RepoFiles
@@ -29,11 +29,11 @@ public static class RepoFiles
             .ToList();
     }
 
-    /// <summary>The repo's <c>.docgraph.json</c>, or the empty config when there is none.</summary>
+    /// <summary>The repo's <c>.docket.json</c>, or the empty config when there is none.</summary>
     /// <exception cref="FormatException">The file exists and is malformed.</exception>
-    public static DocGraphConfig LoadConfig(string repo)
+    public static DocketConfig LoadConfig(string repo)
     {
-        var path = Path.Combine(repo, DocGraphConfig.FileName);
-        return File.Exists(path) ? DocGraphConfig.Parse(File.ReadAllText(path)) : DocGraphConfig.Empty;
+        var path = Path.Combine(repo, DocketConfig.FileName);
+        return File.Exists(path) ? DocketConfig.Parse(File.ReadAllText(path)) : DocketConfig.Empty;
     }
 }

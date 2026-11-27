@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>
 /// The ids the spec assigns to existing files. Used for a provisional id when a doc has no frontmatter, and by the

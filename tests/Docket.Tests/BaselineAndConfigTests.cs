@@ -1,7 +1,7 @@
-using DocGraph.Core;
+using Docket.Core;
 using FluentAssertions;
 
-namespace DocGraph.Tests;
+namespace Docket.Tests;
 
 /// <summary>The ratchet and the repo config: pure, on strings.</summary>
 public sealed class BaselineAndConfigTests
@@ -9,10 +9,10 @@ public sealed class BaselineAndConfigTests
     [Fact]
     public void A_baseline_round_trips_and_ignores_comments_and_blank_lines()
     {
-        var text = Baseline.Render(["DG020::b.md::x", "DG020::a.md::y"]);
+        var text = Baseline.Render(["DK020::b.md::x", "DK020::a.md::y"]);
         text.Should().StartWith("#");
-        Baseline.Parse(text).Should().Equal("DG020::a.md::y", "DG020::b.md::x");
-        Baseline.Parse("\r\n# note\r\n  DG001::a.md::frontmatter  \r\n\r\n").Should().Equal("DG001::a.md::frontmatter");
+        Baseline.Parse(text).Should().Equal("DK020::a.md::y", "DK020::b.md::x");
+        Baseline.Parse("\r\n# note\r\n  DK001::a.md::frontmatter  \r\n\r\n").Should().Equal("DK001::a.md::frontmatter");
     }
 
     [Fact]
@@ -42,8 +42,8 @@ public sealed class BaselineAndConfigTests
     public void Errors_are_the_error_identities_of_a_graph_not_its_warnings()
     {
         var docs = new Dictionary<string, string> { ["docs/a.md"] = "# A\n\n[x](gone.md) [y](../../out.md)\n" };
-        var graph = DocGraphRun.Check(docs.Keys.ToList(), p => docs[p], new CheckOptions());
-        Baseline.Errors(graph).Should().Equal("DG020::docs/a.md::gone.md");
+        var graph = DocketRun.Check(docs.Keys.ToList(), p => docs[p], new CheckOptions());
+        Baseline.Errors(graph).Should().Equal("DK020::docs/a.md::gone.md");
     }
 
     [Fact]
@@ -60,25 +60,25 @@ public sealed class BaselineAndConfigTests
     {
         var docs = new Dictionary<string, string> { ["handbook/oncall.md"] = "# On call\n" };
         var options = new CheckOptions(TypeRules: [new TypeRule("handbook/", "runbook")]);
-        var plan = Migration.PlanFor(DocGraphRun.Check(docs.Keys.ToList(), p => docs[p], options), p => docs[p], options);
+        var plan = Migration.PlanFor(DocketRun.Check(docs.Keys.ToList(), p => docs[p], options), p => docs[p], options);
         plan.Changes.Single().Type.Should().Be("runbook");
     }
 
     [Fact]
     public void The_config_reads_every_field()
     {
-        var config = DocGraphConfig.Parse(
+        var config = DocketConfig.Parse(
             """
             {
               "requireFrontmatter": true,
-              "baseline": ".docgraph-baseline.txt",
+              "baseline": ".docket-baseline.txt",
               "frontmatterExempt": [ { "path": "vendor/", "reason": "third party" } ],
               "typeRules": [ { "path": "handbook/", "type": "runbook" } ]
             }
             """
         );
         config.RequireFrontmatter.Should().BeTrue();
-        config.Baseline.Should().Be(".docgraph-baseline.txt");
+        config.Baseline.Should().Be(".docket-baseline.txt");
         var options = config.ToOptions();
         options.IsExempt("vendor/x.md").Should().BeTrue();
         options.TypeOf("handbook/a.md").Should().Be("runbook");
@@ -90,14 +90,14 @@ public sealed class BaselineAndConfigTests
     [InlineData("""{ "requireFrontmater": true }""")]
     public void A_bad_config_fails_loudly(string json)
     {
-        var parse = () => DocGraphConfig.Parse(json);
+        var parse = () => DocketConfig.Parse(json);
         parse.Should().Throw<FormatException>();
     }
 
     [Fact]
     public void An_empty_config_is_the_defaults()
     {
-        var config = DocGraphConfig.Parse("{}");
-        config.Should().BeEquivalentTo(DocGraphConfig.Empty);
+        var config = DocketConfig.Parse("{}");
+        config.Should().BeEquivalentTo(DocketConfig.Empty);
     }
 }

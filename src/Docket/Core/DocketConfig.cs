@@ -1,31 +1,31 @@
 using System.Text.Json;
 
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>
-/// The repo's <c>.docgraph.json</c>. Every field is optional. Each exemption carries its reason, so the file explains
+/// The repo's <c>.docket.json</c>. Every field is optional. Each exemption carries its reason, so the file explains
 /// itself.
 /// <code>
 /// {
 ///   "requireFrontmatter": true,
-///   "baseline": ".docgraph-baseline.txt",
+///   "baseline": ".docket-baseline.txt",
 ///   "frontmatterExempt": [ { "path": ".claude/", "reason": "..." } ],
 ///   "typeRules": [ { "path": "handbook/", "type": "guide" } ]
 /// }
 /// </code>
 /// </summary>
-public sealed record DocGraphConfig(
+public sealed record DocketConfig(
     bool RequireFrontmatter,
     string? Baseline,
-    IReadOnlyList<DocGraphConfig.Exemption> FrontmatterExempt,
+    IReadOnlyList<DocketConfig.Exemption> FrontmatterExempt,
     IReadOnlyList<TypeRule> TypeRules
 )
 {
-    public const string FileName = ".docgraph.json";
+    public const string FileName = ".docket.json";
 
     public sealed record Exemption(string Path, string Reason);
 
-    public static readonly DocGraphConfig Empty = new(false, null, [], []);
+    public static readonly DocketConfig Empty = new(false, null, [], []);
 
     /// <param name="forceRequireFrontmatter">The CLI flag. It can turn the requirement on, never off.</param>
     public CheckOptions ToOptions(bool forceRequireFrontmatter = false) =>
@@ -34,7 +34,7 @@ public sealed record DocGraphConfig(
     /// <exception cref="FormatException">
     /// The JSON is malformed, an exemption has no path or no reason, or a type rule names an unknown type.
     /// </exception>
-    public static DocGraphConfig Parse(string json)
+    public static DocketConfig Parse(string json)
     {
         Raw? raw;
         try
@@ -65,7 +65,7 @@ public sealed record DocGraphConfig(
         }
 
         var baseline = string.IsNullOrWhiteSpace(raw?.Baseline) ? null : raw!.Baseline;
-        return new DocGraphConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules);
+        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules);
     }
 
     private sealed record Raw(bool? RequireFrontmatter, string? Baseline, List<RawExemption>? FrontmatterExempt, List<RawRule>? TypeRules);

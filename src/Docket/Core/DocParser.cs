@@ -8,7 +8,7 @@ using Markdig.Syntax.Inlines;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>Extracts a <see cref="ParsedDoc"/> from one file. Looks at no other file.</summary>
 public static partial class DocParser
@@ -48,7 +48,7 @@ public static partial class DocParser
             end = text.Length - 4;
         if (end < 0)
         {
-            diagnostics.Add(Error("DG002", path, 1, "frontmatter", "frontmatter opens with --- but never closes"));
+            diagnostics.Add(Error("DK002", path, 1, "frontmatter", "frontmatter opens with --- but never closes"));
             return null;
         }
 
@@ -60,13 +60,13 @@ public static partial class DocParser
         }
         catch (YamlException ex)
         {
-            diagnostics.Add(Error("DG002", path, (int)ex.Start.Line + 1, "frontmatter", $"frontmatter is not valid YAML: {ex.Message}"));
+            diagnostics.Add(Error("DK002", path, (int)ex.Start.Line + 1, "frontmatter", $"frontmatter is not valid YAML: {ex.Message}"));
             return null;
         }
 
         if (root is not Dictionary<object, object> map)
         {
-            diagnostics.Add(Error("DG002", path, 1, "frontmatter", "frontmatter must be a mapping"));
+            diagnostics.Add(Error("DK002", path, 1, "frontmatter", "frontmatter must be a mapping"));
             return null;
         }
 
@@ -81,7 +81,7 @@ public static partial class DocParser
                 return null;
             if (value is string s)
                 return s;
-            diagnostics.Add(Error("DG002", path, 1, key, $"`{key}` must be a single value"));
+            diagnostics.Add(Error("DK002", path, 1, key, $"`{key}` must be a single value"));
             return null;
         }
 
@@ -95,14 +95,14 @@ public static partial class DocParser
                     var name = key.ToString() ?? "";
                     var targets = AsStringList(value);
                     if (targets is null)
-                        diagnostics.Add(Error("DG002", path, 1, $"relations.{name}", $"`relations.{name}` must be a list of ids"));
+                        diagnostics.Add(Error("DK002", path, 1, $"relations.{name}", $"`relations.{name}` must be a list of ids"));
                     else
                         relations[name] = targets;
                 }
             }
             else
             {
-                diagnostics.Add(Error("DG002", path, 1, "relations", "`relations` must be a mapping of relation name to a list of ids"));
+                diagnostics.Add(Error("DK002", path, 1, "relations", "`relations` must be a mapping of relation name to a list of ids"));
             }
         }
 
@@ -115,10 +115,10 @@ public static partial class DocParser
                 if (int.TryParse(item.TrimStart('#'), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
                     issues.Add(n);
                 else
-                    diagnostics.Add(Error("DG002", path, 1, "issues", $"`issues` entry `{item}` is not an issue number"));
+                    diagnostics.Add(Error("DK002", path, 1, "issues", $"`issues` entry `{item}` is not an issue number"));
             }
             if (raw is null)
-                diagnostics.Add(Error("DG002", path, 1, "issues", "`issues` must be a list of issue numbers"));
+                diagnostics.Add(Error("DK002", path, 1, "issues", "`issues` must be a list of issue numbers"));
         }
 
         return new Frontmatter(Scalar("id"), Scalar("type"), Scalar("status"), relations, issues, 1);

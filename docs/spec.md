@@ -3,14 +3,14 @@ id: spec
 type: guide
 ---
 
-# DocGraph specification
+# Docket specification
 
 ## Purpose
 
 References between docs, and from code to docs, are usually made by path and by prose. Paths break when a file moves.
 Prose is ambiguous: "the payments ADR, decision 3" can mean more than one document. Nothing checks either kind.
 
-DocGraph gives every doc and every decision a stable ID, declares the relations between them in the files themselves,
+Docket gives every doc and every decision a stable ID, declares the relations between them in the files themselves,
 and checks that every reference resolves. The files stay the source of truth. The graph is generated from them and can
 be deleted and rebuilt.
 
@@ -49,7 +49,7 @@ as none.
 
 ## IDs and types for existing files
 
-`docgraph migrate` writes an `id` and a `type` onto each doc that has none. IDs match what people already type:
+`docket migrate` writes an `id` and a `type` onto each doc that has none. IDs match what people already type:
 
 | File | ID |
 |---|---|
@@ -69,7 +69,7 @@ service ADRs, then runbooks and indexes, then guides, then explorations. The oth
 The `type` follows the folder: `docs/adr/` is `adr`; `spec.md` and `adr.md` in a feature or service folder are
 `feature-spec`, `feature-adr`, `service-spec` and `service-adr`; `docs/explorations/` is `exploration`;
 `docs/templates/` is `template`; `INDEX.md` is `index`; `deploy/` and `scripts/` are `runbook`. Everything else is
-`guide`. A repository overrides this with `typeRules` in `.docgraph.json`.
+`guide`. A repository overrides this with `typeRules` in `.docket.json`.
 
 Until a doc has frontmatter it carries the same ID provisionally, so references to it resolve before and after the
 migration alike.
@@ -98,30 +98,30 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `DG001` | warning, error when frontmatter is required | A doc has no frontmatter |
-| `DG002` | error | Frontmatter is not valid YAML, or a field has the wrong shape |
-| `DG003` | error | An `id` or reference is not lowercase kebab-case, optionally followed by `/D<N>` |
-| `DG004` | error | Two docs declare the same `id` |
-| `DG005` | error | An unknown `type` or relation name |
-| `DG010` | error | A `[[ref]]` names no document |
-| `DG011` | error | A `[[ref/DN]]` names no decision in that document |
-| `DG012` | error | A relation or `Superseded-by:` targets nothing that exists |
-| `DG013` | warning | A reference or relation points at a superseded decision |
-| `DG020` | error | A relative link points at a file or folder that does not exist |
-| `DG021` | error | A relative link's `#anchor` matches no heading in the target |
-| `DG022` | warning | A relative link climbs above the repository root, so it cannot be checked |
-| `DG030` | error | Two `Decision <N>` headings in one doc share `N` |
+| `DK001` | warning, error when frontmatter is required | A doc has no frontmatter |
+| `DK002` | error | Frontmatter is not valid YAML, or a field has the wrong shape |
+| `DK003` | error | An `id` or reference is not lowercase kebab-case, optionally followed by `/D<N>` |
+| `DK004` | error | Two docs declare the same `id` |
+| `DK005` | error | An unknown `type` or relation name |
+| `DK010` | error | A `[[ref]]` names no document |
+| `DK011` | error | A `[[ref/DN]]` names no decision in that document |
+| `DK012` | error | A relation or `Superseded-by:` targets nothing that exists |
+| `DK013` | warning | A reference or relation points at a superseded decision |
+| `DK020` | error | A relative link points at a file or folder that does not exist |
+| `DK021` | error | A relative link's `#anchor` matches no heading in the target |
+| `DK022` | warning | A relative link climbs above the repository root, so it cannot be checked |
+| `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
 
 A diagnostic's identity is `Code::Path::Subject`, where the subject is the thing it is about: the link as written, the
 id, or `frontmatter`. Identities carry no line numbers.
 
 ## Configuration
 
-`.docgraph.json` at the repository root. Every field is optional, and an unknown key is an error.
+`.docket.json` at the repository root. Every field is optional, and an unknown key is an error.
 
 | Field | Meaning |
 |---|---|
-| `requireFrontmatter` | `DG001` is an error. The `--require-frontmatter` flag can turn this on, never off. |
+| `requireFrontmatter` | `DK001` is an error. The `--require-frontmatter` flag can turn this on, never off. |
 | `baseline` | The baseline file `check` compares against, relative to the repository root |
 | `frontmatterExempt` | `{ "path", "reason" }` entries. These docs need no frontmatter. They are still parsed and their links still checked. |
 | `typeRules` | `{ "path", "type" }` entries, tried in order before the default type convention |
@@ -137,7 +137,7 @@ list only shrinks and stays true. One error becoming two is a change.
 A configured baseline file that does not exist is an empty baseline, so the gate fails closed rather than switching
 itself off.
 
-`docgraph baseline` rewrites the file from the current errors.
+`docket baseline` rewrites the file from the current errors.
 
 ## Design
 

@@ -1,7 +1,7 @@
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>The whole check as one pure call: files in, graph out. The shell and the CI gate both call this.</summary>
-public static class DocGraphRun
+public static class DocketRun
 {
     /// <param name="repoFiles">Every tracked file, repo-relative, forward slashes.</param>
     /// <param name="readMarkdown">Returns the text of a tracked markdown file. Supplied by the shell.</param>

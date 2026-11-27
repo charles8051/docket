@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Docket/Docket.csproj" />
+  <Project Path="tests/Docket.Tests/Docket.Tests.csproj" />
+</Solution>

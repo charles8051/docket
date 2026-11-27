@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>The default <c>type</c> for an existing file, by where it lives. A repo can override it with <c>typeRules</c>.</summary>
 public static partial class TypeConvention

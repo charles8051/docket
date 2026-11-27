@@ -3,14 +3,14 @@
        Program.cs and RepoFiles.cs are the shell: git ls-files, file reads and writes, output and the exit code. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>docgraph</AssemblyName>
-    <RootNamespace>DocGraph</RootNamespace>
+    <AssemblyName>docket</AssemblyName>
+    <RootNamespace>Docket</RootNamespace>
 
     <PackAsTool>true</PackAsTool>
-    <ToolCommandName>docgraph</ToolCommandName>
-    <PackageId>DocGraph</PackageId>
+    <ToolCommandName>docket</ToolCommandName>
+    <PackageId>Docket</PackageId>
     <Description>Stable document and decision IDs for markdown docs, with a reference linter and a CI ratchet.</Description>
-    <RepositoryUrl>https://github.com/charles8051/docgraph</RepositoryUrl>
+    <RepositoryUrl>https://github.com/charles8051/docket</RepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
 
     <MinVerTagPrefix>v</MinVerTagPrefix>
@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="DocGraph.Tests" />
+    <InternalsVisibleTo Include="Docket.Tests" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

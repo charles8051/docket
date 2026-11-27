@@ -23,10 +23,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - run: dotnet restore DocGraph.slnx
-      - run: dotnet build DocGraph.slnx --configuration Release --no-restore
-      - run: dotnet test DocGraph.slnx --configuration Release --no-build
-      - run: dotnet pack src/DocGraph/DocGraph.csproj --configuration Release --no-build --output artifacts
+      - run: dotnet restore Docket.slnx
+      - run: dotnet build Docket.slnx --configuration Release --no-restore
+      - run: dotnet test Docket.slnx --configuration Release --no-build
+      - run: dotnet pack src/Docket/Docket.csproj --configuration Release --no-build --output artifacts
 
   # The action, run on this repository's own docs, exactly as a consumer runs it.
   dogfood:

@@ -16,6 +16,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\DocGraph\DocGraph.csproj" />
+    <ProjectReference Include="..\..\src\Docket\Docket.csproj" />
   </ItemGroup>
 </Project>

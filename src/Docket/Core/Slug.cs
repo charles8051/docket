@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>GitHub's heading-anchor rule: lowercase, drop punctuation, spaces to hyphens.</summary>
 public static class Slug

@@ -1,13 +1,13 @@
 using System.Text.Json;
-using DocGraph;
-using DocGraph.Core;
+using Docket;
+using Docket.Core;
 
 // The imperative shell: argument parsing, git ls-files, file reads and writes, output, exit code. Every rule is in Core/.
 
 const string Usage = """
-    docgraph check    [--repo <dir>] [--baseline <file>] [--require-frontmatter] [--graph <out.json>] [--errors-only]
-    docgraph baseline [--repo <dir>] [--baseline <file>]
-    docgraph migrate  [--repo <dir>] [--write]
+    docket check    [--repo <dir>] [--baseline <file>] [--require-frontmatter] [--graph <out.json>] [--errors-only]
+    docket baseline [--repo <dir>] [--baseline <file>]
+    docket migrate  [--repo <dir>] [--write]
 
       check     report broken references and invalid frontmatter. With a baseline, fail only when the set of
                 errors differs from it: a new error, or a fixed one still listed.
@@ -15,13 +15,13 @@ const string Usage = """
       migrate   add frontmatter (id and type) to every doc that has none; prints the plan unless --write
 
       --repo                 repository root (default: the current directory)
-      --baseline             baseline file, relative to the repo (default: `baseline` in .docgraph.json)
-      --require-frontmatter  a doc without frontmatter is an error, as if .docgraph.json said so
+      --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
+      --require-frontmatter  a doc without frontmatter is an error, as if .docket.json said so
       --graph                also write the graph as JSON to this path
       --errors-only          print errors, not warnings
       --write                apply the migration instead of printing it
 
-    Settings live in .docgraph.json at the repository root.
+    Settings live in .docket.json at the repository root.
     Exit codes: 0 clean, 1 errors (or a baseline mismatch, or docs skipped by migrate), 2 usage or environment failure.
     """;
 
@@ -67,7 +67,7 @@ for (var i = 1; i < args.Length; i++)
 }
 
 IReadOnlyList<string> files;
-DocGraphConfig config;
+DocketConfig config;
 try
 {
     files = RepoFiles.List(repo);
@@ -75,13 +75,13 @@ try
 }
 catch (Exception ex) when (ex is InvalidOperationException or FormatException or System.ComponentModel.Win32Exception)
 {
-    Console.Error.WriteLine($"docgraph: {ex.Message}");
+    Console.Error.WriteLine($"docket: {ex.Message}");
     return 2;
 }
 
 string Read(string path) => File.ReadAllText(Path.Combine(repo, path));
 var options = config.ToOptions(requireFrontmatter);
-var graph = DocGraphRun.Check(files, Read, options);
+var graph = DocketRun.Check(files, Read, options);
 var baselinePath = baselineArg ?? config.Baseline;
 
 switch (verb)
@@ -108,7 +108,7 @@ switch (verb)
     {
         if (baselinePath is null)
         {
-            Console.Error.WriteLine("docgraph: no baseline file; pass --baseline or set `baseline` in .docgraph.json");
+            Console.Error.WriteLine("docket: no baseline file; pass --baseline or set `baseline` in .docket.json");
             return 2;
         }
 
@@ -156,5 +156,5 @@ foreach (var id in comparison.Removed)
     Console.WriteLine($"GONE  {id}");
 Console.WriteLine();
 Console.WriteLine($"baseline {baselinePath}: {comparison.Added.Count} new, {comparison.Removed.Count} gone.");
-Console.WriteLine("Fix each NEW error. For each GONE one, run `docgraph baseline` so the file stays true.");
+Console.WriteLine("Fix each NEW error. For each GONE one, run `docket baseline` so the file stays true.");
 return 1;

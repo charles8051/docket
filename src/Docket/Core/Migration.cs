@@ -1,4 +1,4 @@
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>Phase 2: writes frontmatter onto docs that have none. Pure: texts in, new texts out.</summary>
 public static class Migration

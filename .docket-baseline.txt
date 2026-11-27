@@ -1,0 +1,2 @@
+# docket baseline: known errors, one identity per line (Code::Path::Subject).
+# Regenerate with `docket baseline`. A check fails when an error is added, or fixed but still listed.

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>The closed vocabularies and the id rules from the spec.</summary>
 public static partial class Schema

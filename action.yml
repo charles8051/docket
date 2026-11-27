@@ -1,11 +1,11 @@
-name: docgraph
+name: docket
 description: Check a repository's markdown docs for broken references, IDs and frontmatter, against its baseline.
 
-# Runs docgraph from this action's own source at the pinned ref, so the consumer needs no package feed.
-# Settings, the baseline included, come from .docgraph.json in the consumer's repository root.
+# Runs docket from this action's own source at the pinned ref, so the consumer needs no package feed.
+# Settings, the baseline included, come from .docket.json in the consumer's repository root.
 inputs:
   args:
-    description: Arguments to docgraph, starting with the verb.
+    description: Arguments to docket, starting with the verb.
     required: false
     default: check --errors-only
   repo:
@@ -26,14 +26,14 @@ runs:
 
     # From the action's directory, so its global.json and nuget.config apply rather than the consumer's.
     # MinVer is skipped: the action checkout is not a git work tree, and the version is the ref the caller pinned.
-    - name: docgraph
+    - name: docket
       shell: bash
       working-directory: ${{ github.action_path }}
       env:
-        DOCGRAPH_ARGS: ${{ inputs.args }}
-        DOCGRAPH_REPO: ${{ inputs.repo }}
+        DOCKET_ARGS: ${{ inputs.args }}
+        DOCKET_REPO: ${{ inputs.repo }}
         DOTNET_NOLOGO: 'true'
         DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
       run: |
-        # shellcheck disable=SC2086 # DOCGRAPH_ARGS is a word list on purpose.
-        dotnet run --configuration Release --project src/DocGraph/DocGraph.csproj -p:MinVerSkip=true -- $DOCGRAPH_ARGS --repo "$DOCGRAPH_REPO"
+        # shellcheck disable=SC2086 # DOCKET_ARGS is a word list on purpose.
+        dotnet run --configuration Release --project src/Docket/Docket.csproj -p:MinVerSkip=true -- $DOCKET_ARGS --repo "$DOCKET_REPO"

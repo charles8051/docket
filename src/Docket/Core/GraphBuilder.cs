@@ -1,4 +1,4 @@
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>
 /// The pure core: parsed documents plus the repo's file list in, graph and diagnostics out. No IO, no clock.
@@ -27,7 +27,7 @@ public static class GraphBuilder
                 decisions.Add(node);
                 decisionsById[node.Id] = node;
                 foreach (var dup in group.Skip(1))
-                    diagnostics.Add(Error("DG030", doc.Path, dup.Line, $"D{dup.Number}", $"`Decision {dup.Number}` is declared more than once"));
+                    diagnostics.Add(Error("DK030", doc.Path, dup.Line, $"D{dup.Number}", $"`Decision {dup.Number}` is declared more than once"));
             }
         }
 
@@ -43,7 +43,7 @@ public static class GraphBuilder
             var supersessionLines = doc.Decisions.Where(d => d.SupersededLine is not null).Select(d => d.SupersededLine!.Value).ToHashSet();
             foreach (var wiki in doc.WikiRefs.Where(w => !supersessionLines.Contains(w.Line)))
             {
-                if (resolver.Check(wiki.Target, doc.Path, wiki.Line, diagnostics, unknownDocCode: "DG010"))
+                if (resolver.Check(wiki.Target, doc.Path, wiki.Line, diagnostics, unknownDocCode: "DK010"))
                     edges.Add(new Edge(from, wiki.Target, "ref"));
             }
 
@@ -51,8 +51,8 @@ public static class GraphBuilder
             {
                 var target = decision.SupersededBy!;
                 if (!Schema.IsRef(target))
-                    diagnostics.Add(Error("DG012", doc.Path, decision.SupersededLine ?? decision.Line, target, $"`Superseded-by:` must name a [[ref]], found `{target}`"));
-                else if (resolver.Check(target, doc.Path, decision.SupersededLine ?? decision.Line, diagnostics, unknownDocCode: "DG012", warnSuperseded: false))
+                    diagnostics.Add(Error("DK012", doc.Path, decision.SupersededLine ?? decision.Line, target, $"`Superseded-by:` must name a [[ref]], found `{target}`"));
+                else if (resolver.Check(target, doc.Path, decision.SupersededLine ?? decision.Line, diagnostics, unknownDocCode: "DK012", warnSuperseded: false))
                     edges.Add(new Edge(Schema.DecisionId(from, decision.Number), target, "superseded-by"));
             }
 
@@ -62,13 +62,13 @@ public static class GraphBuilder
                 {
                     if (!Schema.Relations.Contains(name))
                     {
-                        diagnostics.Add(Error("DG005", doc.Path, fm.Line, $"relations.{name}", $"unknown relation `{name}`; expected one of {string.Join(", ", Schema.Relations)}"));
+                        diagnostics.Add(Error("DK005", doc.Path, fm.Line, $"relations.{name}", $"unknown relation `{name}`; expected one of {string.Join(", ", Schema.Relations)}"));
                         continue;
                     }
 
                     foreach (var target in targets)
                     {
-                        if (resolver.Check(target, doc.Path, fm.Line, diagnostics, unknownDocCode: "DG012"))
+                        if (resolver.Check(target, doc.Path, fm.Line, diagnostics, unknownDocCode: "DK012"))
                             edges.Add(new Edge(from, target, $"relation:{name}"));
                     }
                 }
@@ -105,30 +105,30 @@ public static class GraphBuilder
             {
                 if (options.IsExempt(doc.Path))
                     continue;
-                diagnostics.Add(new Diagnostic("DG001", options.RequireFrontmatter ? Severity.Error : Severity.Warning, doc.Path, 1, "frontmatter", "no frontmatter; this doc has only a provisional id"));
+                diagnostics.Add(new Diagnostic("DK001", options.RequireFrontmatter ? Severity.Error : Severity.Warning, doc.Path, 1, "frontmatter", "no frontmatter; this doc has only a provisional id"));
                 continue;
             }
 
             if (fm.Type is null)
-                diagnostics.Add(Error("DG002", doc.Path, fm.Line, "type", "frontmatter has no `type`"));
+                diagnostics.Add(Error("DK002", doc.Path, fm.Line, "type", "frontmatter has no `type`"));
             else if (!Schema.Types.Contains(fm.Type))
-                diagnostics.Add(Error("DG005", doc.Path, fm.Line, $"type.{fm.Type}", $"unknown type `{fm.Type}`; expected one of {string.Join(", ", Schema.Types)}"));
+                diagnostics.Add(Error("DK005", doc.Path, fm.Line, $"type.{fm.Type}", $"unknown type `{fm.Type}`; expected one of {string.Join(", ", Schema.Types)}"));
 
             if (fm.Id is null)
             {
-                diagnostics.Add(Error("DG002", doc.Path, fm.Line, "id", "frontmatter has no `id`"));
+                diagnostics.Add(Error("DK002", doc.Path, fm.Line, "id", "frontmatter has no `id`"));
                 continue;
             }
 
             if (!Schema.IsDocId(fm.Id))
             {
-                diagnostics.Add(Error("DG003", doc.Path, fm.Line, fm.Id, $"id `{fm.Id}` is not lowercase kebab-case"));
+                diagnostics.Add(Error("DK003", doc.Path, fm.Line, fm.Id, $"id `{fm.Id}` is not lowercase kebab-case"));
                 continue;
             }
 
             if (taken.TryGetValue(fm.Id, out var other))
             {
-                diagnostics.Add(Error("DG004", doc.Path, fm.Line, fm.Id, $"id `{fm.Id}` is also declared by {other.Path}"));
+                diagnostics.Add(Error("DK004", doc.Path, fm.Line, fm.Id, $"id `{fm.Id}` is also declared by {other.Path}"));
                 continue;
             }
 
@@ -184,14 +184,14 @@ public static class GraphBuilder
             var resolved = RepoPath.Resolve(doc.Path, Uri.UnescapeDataString(pathPart));
             if (resolved is null)
             {
-                diagnostics.Add(new Diagnostic("DG022", Severity.Warning, doc.Path, link.Line, url, $"link `{url}` points outside the repository"));
+                diagnostics.Add(new Diagnostic("DK022", Severity.Warning, doc.Path, link.Line, url, $"link `{url}` points outside the repository"));
                 return;
             }
 
             target = resolved;
             if (!knownFiles.Contains(target) && !directories.Contains(target))
             {
-                diagnostics.Add(Error("DG020", doc.Path, link.Line, url, $"link `{url}` points at `{target}`, which does not exist"));
+                diagnostics.Add(Error("DK020", doc.Path, link.Line, url, $"link `{url}` points at `{target}`, which does not exist"));
                 return;
             }
         }
@@ -205,7 +205,7 @@ public static class GraphBuilder
             return;
         var wanted = Uri.UnescapeDataString(anchor);
         if (!targetDoc.Anchors.Contains(wanted) && !targetDoc.Anchors.Contains(wanted.ToLowerInvariant()))
-            diagnostics.Add(Error("DG021", doc.Path, link.Line, url, $"link `{url}`: `{target}` has no heading `#{wanted}`"));
+            diagnostics.Add(Error("DK021", doc.Path, link.Line, url, $"link `{url}`: `{target}` has no heading `#{wanted}`"));
     }
 
     private static HashSet<string> Directories(IReadOnlySet<string> files)
@@ -235,7 +235,7 @@ public static class GraphBuilder
         {
             if (!Schema.IsRef(target))
             {
-                diagnostics.Add(Error("DG003", path, line, target, $"`{target}` is not a valid id (lowercase kebab-case, optionally /D<N>)"));
+                diagnostics.Add(Error("DK003", path, line, target, $"`{target}` is not a valid id (lowercase kebab-case, optionally /D<N>)"));
                 return false;
             }
 
@@ -251,12 +251,12 @@ public static class GraphBuilder
 
             if (!decisions.TryGetValue(target, out var decision))
             {
-                diagnostics.Add(Error("DG011", path, line, target, $"`{target}`: `{docId}` has no Decision {number}"));
+                diagnostics.Add(Error("DK011", path, line, target, $"`{target}`: `{docId}` has no Decision {number}"));
                 return false;
             }
 
             if (warnSuperseded && decision.SupersededBy is not null)
-                diagnostics.Add(new Diagnostic("DG013", Severity.Warning, path, line, target, $"`{target}` is superseded by `{decision.SupersededBy}`"));
+                diagnostics.Add(new Diagnostic("DK013", Severity.Warning, path, line, target, $"`{target}` is superseded by `{decision.SupersededBy}`"));
 
             return true;
         }

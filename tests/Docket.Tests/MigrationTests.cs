@@ -1,13 +1,13 @@
 using FluentAssertions;
-using DocGraph.Core;
+using Docket.Core;
 
-namespace DocGraph.Tests;
+namespace Docket.Tests;
 
 /// <summary>Phase 2: the type convention, exemptions, the config file and the frontmatter migration. Pure.</summary>
-public sealed class DocGraphMigrationTests
+public sealed class MigrationTests
 {
-    private static global::DocGraph.Core.DocGraph Check(Dictionary<string, string> docs, CheckOptions options) =>
-        DocGraphRun.Check(docs.Keys.ToList(), p => docs[p], options);
+    private static global::Docket.Core.DocGraph Check(Dictionary<string, string> docs, CheckOptions options) =>
+        DocketRun.Check(docs.Keys.ToList(), p => docs[p], options);
 
     [Theory]
     [InlineData("docs/adr/0022-release-pipeline.md", "adr")]
@@ -42,7 +42,7 @@ public sealed class DocGraphMigrationTests
     {
         var options = new CheckOptions(RequireFrontmatter: true, FrontmatterExempt: [".claude/", "CLAUDE.md"]);
         var graph = Check(new() { [".claude/skills/x/SKILL.md"] = "# X\n", ["CLAUDE.md"] = "# C\n", ["docs/a.md"] = "# A\n" }, options);
-        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DG001").Which.Path.Should().Be("docs/a.md");
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK001").Which.Path.Should().Be("docs/a.md");
     }
 
     [Fact]
@@ -57,21 +57,21 @@ public sealed class DocGraphMigrationTests
     [Fact]
     public void The_config_file_parses_and_needs_a_reason_for_each_exemption()
     {
-        var config = DocGraphConfig.Parse("""{ "requireFrontmatter": true, "frontmatterExempt": [ { "path": ".claude/", "reason": "skills" } ] }""");
+        var config = DocketConfig.Parse("""{ "requireFrontmatter": true, "frontmatterExempt": [ { "path": ".claude/", "reason": "skills" } ] }""");
         config.RequireFrontmatter.Should().BeTrue();
         config.ToOptions().IsExempt(".claude/skills/a.md").Should().BeTrue();
 
-        var noReason = () => DocGraphConfig.Parse("""{ "frontmatterExempt": [ { "path": ".claude/" } ] }""");
+        var noReason = () => DocketConfig.Parse("""{ "frontmatterExempt": [ { "path": ".claude/" } ] }""");
         noReason.Should().Throw<FormatException>();
-        var notJson = () => DocGraphConfig.Parse("{ nope");
+        var notJson = () => DocketConfig.Parse("{ nope");
         notJson.Should().Throw<FormatException>();
     }
 
     [Fact]
     public void The_cli_flag_can_turn_the_requirement_on_but_not_off()
     {
-        DocGraphConfig.Empty.ToOptions(forceRequireFrontmatter: true).RequireFrontmatter.Should().BeTrue();
-        new DocGraphConfig(true, null, [], []).ToOptions(forceRequireFrontmatter: false).RequireFrontmatter.Should().BeTrue();
+        DocketConfig.Empty.ToOptions(forceRequireFrontmatter: true).RequireFrontmatter.Should().BeTrue();
+        new DocketConfig(true, null, [], []).ToOptions(forceRequireFrontmatter: false).RequireFrontmatter.Should().BeTrue();
     }
 
     [Fact]

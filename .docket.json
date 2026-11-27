@@ -1,6 +1,6 @@
 {
   "requireFrontmatter": true,
-  "baseline": ".docgraph-baseline.txt",
+  "baseline": ".docket-baseline.txt",
   "frontmatterExempt": [
     {
       "path": "README.md",

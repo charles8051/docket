@@ -1,4 +1,4 @@
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>A markdown file as the shell read it. <see cref="Path"/> is repo-relative with forward slashes.</summary>
 public sealed record SourceDoc(string Path, string Text);
@@ -65,10 +65,10 @@ public sealed record DocGraph(
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
-/// <param name="RequireFrontmatter">A doc without frontmatter is an error (DG001), not a warning.</param>
+/// <param name="RequireFrontmatter">A doc without frontmatter is an error (DK001), not a warning.</param>
 /// <param name="FrontmatterExempt">
 /// Paths that never need frontmatter: an entry ending in <c>/</c> is a folder prefix, anything else an exact path.
-/// Exempt docs are still parsed and their links still checked. Only DG001 is skipped.
+/// Exempt docs are still parsed and their links still checked. Only DK001 is skipped.
 /// </param>
 /// <param name="TypeRules">Repo-specific types, tried in order before <see cref="TypeConvention"/>.</param>
 public sealed record CheckOptions(

@@ -1,4 +1,4 @@
-namespace DocGraph.Core;
+namespace Docket.Core;
 
 /// <summary>Resolves a link against the linking file, inside the repo. Pure string work, no filesystem.</summary>
 public static class RepoPath
