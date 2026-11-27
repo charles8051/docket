@@ -1,0 +1,160 @@
+using System.Text.Json;
+using DocGraph;
+using DocGraph.Core;
+
+// The imperative shell: argument parsing, git ls-files, file reads and writes, output, exit code. Every rule is in Core/.
+
+const string Usage = """
+    docgraph check    [--repo <dir>] [--baseline <file>] [--require-frontmatter] [--graph <out.json>] [--errors-only]
+    docgraph baseline [--repo <dir>] [--baseline <file>]
+    docgraph migrate  [--repo <dir>] [--write]
+
+      check     report broken references and invalid frontmatter. With a baseline, fail only when the set of
+                errors differs from it: a new error, or a fixed one still listed.
+      baseline  write the current errors to the baseline file
+      migrate   add frontmatter (id and type) to every doc that has none; prints the plan unless --write
+
+      --repo                 repository root (default: the current directory)
+      --baseline             baseline file, relative to the repo (default: `baseline` in .docgraph.json)
+      --require-frontmatter  a doc without frontmatter is an error, as if .docgraph.json said so
+      --graph                also write the graph as JSON to this path
+      --errors-only          print errors, not warnings
+      --write                apply the migration instead of printing it
+
+    Settings live in .docgraph.json at the repository root.
+    Exit codes: 0 clean, 1 errors (or a baseline mismatch, or docs skipped by migrate), 2 usage or environment failure.
+    """;
+
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate"))
+{
+    Console.Error.WriteLine(Usage);
+    return 2;
+}
+
+var verb = args[0];
+var repo = Directory.GetCurrentDirectory();
+string? graphOut = null;
+string? baselineArg = null;
+var requireFrontmatter = false;
+var errorsOnly = false;
+var write = false;
+for (var i = 1; i < args.Length; i++)
+{
+    switch (args[i])
+    {
+        case "--repo" when i + 1 < args.Length:
+            repo = Path.GetFullPath(args[++i]);
+            break;
+        case "--baseline" when verb is "check" or "baseline" && i + 1 < args.Length:
+            baselineArg = args[++i];
+            break;
+        case "--graph" when verb == "check" && i + 1 < args.Length:
+            graphOut = args[++i];
+            break;
+        case "--require-frontmatter" when verb == "check":
+            requireFrontmatter = true;
+            break;
+        case "--errors-only" when verb == "check":
+            errorsOnly = true;
+            break;
+        case "--write" when verb == "migrate":
+            write = true;
+            break;
+        default:
+            Console.Error.WriteLine($"unknown argument `{args[i]}` for `{verb}`\n\n{Usage}");
+            return 2;
+    }
+}
+
+IReadOnlyList<string> files;
+DocGraphConfig config;
+try
+{
+    files = RepoFiles.List(repo);
+    config = RepoFiles.LoadConfig(repo);
+}
+catch (Exception ex) when (ex is InvalidOperationException or FormatException or System.ComponentModel.Win32Exception)
+{
+    Console.Error.WriteLine($"docgraph: {ex.Message}");
+    return 2;
+}
+
+string Read(string path) => File.ReadAllText(Path.Combine(repo, path));
+var options = config.ToOptions(requireFrontmatter);
+var graph = DocGraphRun.Check(files, Read, options);
+var baselinePath = baselineArg ?? config.Baseline;
+
+switch (verb)
+{
+    case "migrate":
+    {
+        var plan = Migration.PlanFor(graph, Read, options);
+        foreach (var change in plan.Changes)
+        {
+            Console.WriteLine($"{change.Path}: id: {change.Id}, type: {change.Type}");
+            if (write)
+                File.WriteAllText(Path.Combine(repo, change.Path), change.NewText);
+        }
+
+        foreach (var skip in plan.Skipped)
+            Console.WriteLine($"{skip.Path}: skipped: {skip.Reason}");
+
+        Console.WriteLine();
+        Console.WriteLine($"{plan.Changes.Count} docs {(write ? "migrated" : "to migrate (run with --write to apply)")}, {plan.Skipped.Count} skipped");
+        return plan.Skipped.Count > 0 ? 1 : 0;
+    }
+
+    case "baseline":
+    {
+        if (baselinePath is null)
+        {
+            Console.Error.WriteLine("docgraph: no baseline file; pass --baseline or set `baseline` in .docgraph.json");
+            return 2;
+        }
+
+        var errorsNow = Baseline.Errors(graph);
+        File.WriteAllText(Path.Combine(repo, baselinePath), Baseline.Render(errorsNow));
+        Console.WriteLine($"wrote {errorsNow.Count} errors to {baselinePath}");
+        return 0;
+    }
+}
+
+foreach (var d in graph.Diagnostics.Where(d => !errorsOnly || d.Severity == Severity.Error))
+    Console.WriteLine($"{d.Path}:{d.Line}: {(d.Severity == Severity.Error ? "error" : "warning")} {d.Code}: {d.Message}");
+
+var errors = graph.Diagnostics.Count(d => d.Severity == Severity.Error);
+var warnings = graph.Diagnostics.Count - errors;
+Console.WriteLine();
+Console.WriteLine($"{graph.Docs.Count} docs, {graph.Decisions.Count} decisions, {graph.Edges.Count} edges: {errors} errors, {warnings} warnings");
+foreach (var group in graph.Diagnostics.GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
+    Console.WriteLine($"  {group.Key}: {group.Count()}");
+
+if (graphOut is not null)
+{
+    var json = JsonSerializer.Serialize(graph, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+    File.WriteAllText(graphOut, json);
+}
+
+if (baselinePath is null)
+    return errors > 0 ? 1 : 0;
+
+// A configured baseline that is missing is an empty one: every error is new. Failing closed beats a gate that
+// silently stops gating because a file was renamed.
+var full = Path.Combine(repo, baselinePath);
+var known = File.Exists(full) ? Baseline.Parse(File.ReadAllText(full)) : [];
+var comparison = Baseline.Compare(Baseline.Errors(graph), known);
+Console.WriteLine();
+if (comparison.Clean)
+{
+    Console.WriteLine($"baseline {baselinePath}: matches ({known.Count} known errors)");
+    return 0;
+}
+
+foreach (var id in comparison.Added)
+    Console.WriteLine($"NEW   {id}");
+foreach (var id in comparison.Removed)
+    Console.WriteLine($"GONE  {id}");
+Console.WriteLine();
+Console.WriteLine($"baseline {baselinePath}: {comparison.Added.Count} new, {comparison.Removed.Count} gone.");
+Console.WriteLine("Fix each NEW error. For each GONE one, run `docgraph baseline` so the file stays true.");
+return 1;

@@ -1,0 +1,35 @@
+name: docgraph
+description: Check a repository's markdown docs for broken references, IDs and frontmatter, against its baseline.
+
+# Runs docgraph from this action's own source at the pinned ref, so the consumer needs no package feed.
+# Settings, the baseline included, come from .docgraph.json in the consumer's repository root.
+inputs:
+  args:
+    description: Arguments to docgraph, starting with the verb.
+    required: false
+    default: check --errors-only
+  repo:
+    description: Repository root to check.
+    required: false
+    default: ${{ github.workspace }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v5
+      with:
+        global-json-file: ${{ github.action_path }}/global.json
+
+    # From the action's directory, so its global.json and nuget.config apply rather than the consumer's.
+    # MinVer is skipped: the action checkout is not a git work tree, and the version is the ref the caller pinned.
+    - name: docgraph
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        DOCGRAPH_ARGS: ${{ inputs.args }}
+        DOCGRAPH_REPO: ${{ inputs.repo }}
+        DOTNET_NOLOGO: 'true'
+        DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+      run: |
+        # shellcheck disable=SC2086 # DOCGRAPH_ARGS is a word list on purpose.
+        dotnet run --configuration Release --project src/DocGraph/DocGraph.csproj -p:MinVerSkip=true -- $DOCGRAPH_ARGS --repo "$DOCGRAPH_REPO"

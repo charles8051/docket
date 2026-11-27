@@ -1,0 +1,95 @@
+namespace DocGraph.Core;
+
+/// <summary>A markdown file as the shell read it. <see cref="Path"/> is repo-relative with forward slashes.</summary>
+public sealed record SourceDoc(string Path, string Text);
+
+public enum Severity
+{
+    Warning,
+    Error,
+}
+
+/// <summary>
+/// One finding. <see cref="Subject"/> is the thing the finding is about (a link target, an id), so
+/// <c>Code::Path::Subject</c> identifies a finding without a line number and survives unrelated edits.
+/// </summary>
+public sealed record Diagnostic(string Code, Severity Severity, string Path, int Line, string Subject, string Message)
+{
+    public string Identity => $"{Code}::{Path}::{Subject}";
+}
+
+public sealed record Frontmatter(
+    string? Id,
+    string? Type,
+    string? Status,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Relations,
+    IReadOnlyList<int> Issues,
+    int Line
+);
+
+/// <summary>A <c>Decision N</c> heading. <see cref="SupersededBy"/> is the raw reference after <c>Superseded-by:</c>.</summary>
+public sealed record DecisionHeading(int Number, int Line, string? SupersededBy, int? SupersededLine = null);
+
+/// <summary>A markdown link or image whose URL is not absolute. <see cref="Url"/> is as written.</summary>
+public sealed record RelativeLink(string Url, int Line);
+
+/// <summary>A <c>[[id]]</c> or <c>[[id/DN]]</c> reference in prose.</summary>
+public sealed record WikiRef(string Target, int Line);
+
+/// <summary>Everything the core needs from one file, extracted without looking at any other file.</summary>
+public sealed record ParsedDoc(
+    string Path,
+    Frontmatter? Frontmatter,
+    IReadOnlySet<string> Anchors,
+    IReadOnlyList<DecisionHeading> Decisions,
+    IReadOnlyList<RelativeLink> Links,
+    IReadOnlyList<WikiRef> WikiRefs,
+    IReadOnlyList<Diagnostic> Diagnostics
+);
+
+/// <summary>A document in the graph. <see cref="Provisional"/> is true when the id was derived from the path.</summary>
+public sealed record DocNode(string Id, string Path, string? Type, string? Status, bool Provisional, IReadOnlyList<int> Issues);
+
+public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy);
+
+/// <summary>An edge. <see cref="Kind"/> is <c>link</c>, <c>ref</c>, or <c>relation:&lt;name&gt;</c>.</summary>
+public sealed record Edge(string From, string To, string Kind);
+
+public sealed record DocGraph(
+    IReadOnlyList<DocNode> Docs,
+    IReadOnlyList<DecisionNode> Decisions,
+    IReadOnlyList<Edge> Edges,
+    IReadOnlyList<Diagnostic> Diagnostics
+)
+{
+    public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
+}
+
+/// <param name="RequireFrontmatter">A doc without frontmatter is an error (DG001), not a warning.</param>
+/// <param name="FrontmatterExempt">
+/// Paths that never need frontmatter: an entry ending in <c>/</c> is a folder prefix, anything else an exact path.
+/// Exempt docs are still parsed and their links still checked. Only DG001 is skipped.
+/// </param>
+/// <param name="TypeRules">Repo-specific types, tried in order before <see cref="TypeConvention"/>.</param>
+public sealed record CheckOptions(
+    bool RequireFrontmatter = false,
+    IReadOnlyList<string>? FrontmatterExempt = null,
+    IReadOnlyList<TypeRule>? TypeRules = null
+)
+{
+    public bool IsExempt(string path) => FrontmatterExempt is { } exempt && exempt.Any(e => PathRule.Matches(e, path));
+
+    /// <summary>The type a doc at <paramref name="path"/> gets when its frontmatter is written for it.</summary>
+    public string TypeOf(string path) =>
+        TypeRules?.FirstOrDefault(r => PathRule.Matches(r.Path, path))?.Type ?? TypeConvention.Of(path);
+}
+
+/// <summary>A repo's own type for a path. <see cref="Path"/> follows <see cref="PathRule"/>.</summary>
+public sealed record TypeRule(string Path, string Type);
+
+/// <summary>A path in config: ending in <c>/</c> is a folder prefix, anything else an exact path.</summary>
+public static class PathRule
+{
+    public static bool Matches(string rule, string path) =>
+        rule.EndsWith('/') ? path.StartsWith(rule, StringComparison.Ordinal) : path == rule;
+}

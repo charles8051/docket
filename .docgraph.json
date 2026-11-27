@@ -1,0 +1,10 @@
+{
+  "requireFrontmatter": true,
+  "baseline": ".docgraph-baseline.txt",
+  "frontmatterExempt": [
+    {
+      "path": "README.md",
+      "reason": "The landing page and the NuGet package readme; frontmatter would render above the title."
+    }
+  ]
+}

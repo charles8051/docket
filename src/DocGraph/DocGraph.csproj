@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Core/ is a pure function from documents and the repo's file list to a graph and diagnostics: no IO, no clock.
+       Program.cs and RepoFiles.cs are the shell: git ls-files, file reads and writes, output and the exit code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>docgraph</AssemblyName>
+    <RootNamespace>DocGraph</RootNamespace>
+
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>docgraph</ToolCommandName>
+    <PackageId>DocGraph</PackageId>
+    <Description>Stable document and decision IDs for markdown docs, with a reference linter and a CI ratchet.</Description>
+    <RepositoryUrl>https://github.com/charles8051/docgraph</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <MinVerMinimumMajorMinor>0.1</MinVerMinimumMajorMinor>
+    <MinVerDefaultPreReleaseIdentifiers>dev</MinVerDefaultPreReleaseIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DocGraph.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="MinVer" PrivateAssets="All" />
+  </ItemGroup>
+</Project>

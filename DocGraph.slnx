@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/DocGraph/DocGraph.csproj" />
+  <Project Path="tests/DocGraph.Tests/DocGraph.Tests.csproj" />
+</Solution>
