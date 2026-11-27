@@ -16,7 +16,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # Into the runner's tool cache rather than the default /usr/share/dotnet, which a self-hosted runner's unprivileged
+    # user cannot write. On a hosted runner it changes nothing but the location.
     - uses: actions/setup-dotnet@v5
+      env:
+        DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
       with:
         global-json-file: ${{ github.action_path }}/global.json
 
