@@ -8,7 +8,8 @@ The files stay the source of truth. The graph is generated from them on every ru
 ## What it checks
 
 - **Links.** Every relative link and image points at a file or folder that exists, and every `#anchor` matches a
-  heading in the target (GitHub's slug rule, including `-1` for a repeated heading). Links in code are ignored.
+  heading in the target (GitHub's slug rule, including `-1` for a repeated heading). A line anchor on a link to source
+  (`Foo.cs#L54`) is an error, because it drifts: name the symbol, or use a commit permalink. Links in code are ignored.
 - **IDs.** Each doc declares an `id` and a `type` in frontmatter. IDs are lowercase kebab-case and unique.
 - **Decisions.** A `## Decision 3` heading in doc `payments-adr` declares the decision `payments-adr/D3`.
   `Superseded-by: [[payments-adr/D7]]` under it marks it superseded.

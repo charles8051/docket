@@ -3,7 +3,7 @@ namespace Docket.Core;
 /// <summary>
 /// The pure core: parsed documents plus the repo's file list in, graph and diagnostics out. No IO, no clock.
 /// </summary>
-public static class GraphBuilder
+public static partial class GraphBuilder
 {
     public static DocGraph Build(IReadOnlyList<ParsedDoc> docs, IReadOnlySet<string> knownFiles, CheckOptions options)
     {
@@ -196,6 +196,11 @@ public static class GraphBuilder
             }
         }
 
+        // A line anchor on a relative link to source drifts: when lines move, it still opens and points elsewhere, and
+        // nothing can tell. Name the symbol in the text, or link a commit permalink, which is frozen on purpose.
+        if (anchor is not null && LineAnchor().IsMatch(anchor) && !DocketRun.IsMarkdown(target))
+            diagnostics.Add(Error("DK023", doc.Path, link.Line, url, $"link `{url}` pins a line number in a file that changes; name the symbol instead, or use a commit permalink"));
+
         if (!byPath.TryGetValue(target, out var targetDoc))
             return;
 
@@ -227,6 +232,9 @@ public static class GraphBuilder
 
     private static Diagnostic Error(string code, string path, int line, string subject, string message) =>
         new(code, Severity.Error, path, line, subject, message);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^L[0-9]+(-L[0-9]+)?$")]
+    private static partial System.Text.RegularExpressions.Regex LineAnchor();
 
     private sealed class RefResolver(Dictionary<string, DocNode> docs, Dictionary<string, DecisionNode> decisions)
     {

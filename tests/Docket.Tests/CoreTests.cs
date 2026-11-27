@@ -99,6 +99,32 @@ public sealed class CoreTests
         Codes(graph).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("../src/Thing.cs#L54")]
+    [InlineData("../src/Thing.cs#L54-L60")]
+    [InlineData("/src/Thing.cs#L3")]
+    public void A_line_anchor_on_a_link_to_source_is_DK023(string url)
+    {
+        var graph = RunWith(new CheckOptions(), ["src/Thing.cs"], ("docs/a.md", Doc("a", body: $"[x]({url})")));
+        graph.Diagnostics.Should().ContainSingle(d => d.Code == "DK023" && d.Subject == url && d.Severity == Severity.Error);
+    }
+
+    [Theory]
+    [InlineData("[x](../src/Thing.cs)")]
+    [InlineData("[x](https://github.com/o/r/blob/0123abc/src/Thing.cs#L54)")]
+    [InlineData("[x](b.md#l54)")]
+    [InlineData("[x](../src/Thing.cs#Lexer)")]
+    public void A_permalink_a_plain_file_link_or_a_heading_anchor_is_not_DK023(string link)
+    {
+        var graph = RunWith(
+            new CheckOptions(),
+            ["src/Thing.cs"],
+            ("docs/a.md", Doc("a", body: link)),
+            ("docs/b.md", Doc("b", body: "## L54\n"))
+        );
+        graph.Diagnostics.Should().NotContain(d => d.Code == "DK023");
+    }
+
     [Fact]
     public void A_link_above_the_repo_root_is_a_DK022_warning_not_an_error()
     {

@@ -92,6 +92,12 @@ permanence).
 | `[[search-adr/D3]]` | a decision |
 | `[text](../search/adr.md#decision-3)` | a file, and a heading in it |
 
+A line anchor on a relative link to source (`Foo.cs#L54`) is an error (`DK023`). It never breaks, it drifts: when
+lines above it change it still opens and points at different code, and nothing can detect that. Name the symbol in the
+link text instead, which survives edits. Evidence that is meant to be frozen at a point in time, such as a review or an
+incident write-up, uses a commit permalink (`https://github.com/<owner>/<repo>/blob/<sha>/Foo.cs#L54`), which is an
+absolute URL and is not checked.
+
 References and links inside code spans and fenced code blocks are not references. Absolute URLs are not checked. A
 leading `/` in a link is relative to the repository root, as on GitHub.
 
@@ -111,6 +117,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK020` | error | A relative link points at a file or folder that does not exist |
 | `DK021` | error | A relative link's `#anchor` matches no heading in the target |
 | `DK022` | warning | A relative link climbs above the repository root, so it cannot be checked |
+| `DK023` | error | A relative link to a non-markdown file pins a line (`#L54`, `#L54-L60`) |
 | `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
 | `DK040` | error, with `--since` | A decision on the base revision, not superseded there, is gone |
 | `DK041` | error, with `--since` | A decision's title now sits under a different number: it was renumbered |
