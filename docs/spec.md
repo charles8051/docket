@@ -139,6 +139,10 @@ now:
 - **Deleting** a decision is an error (`DK040`) unless it was already superseded at the base revision. To retire one,
   mark it `Superseded-by:` and merge that. It can be deleted in a later change. Deleting a whole doc counts as deleting
   each of its live decisions.
+- **A decision in a doc whose type may not hold decisions** (`DK031` at the base revision) is not permanent. Moving it
+  into a decision record, or rewording a heading that only reads like a decision, is how `DK031` is fixed, so neither
+  is `DK040` or `DK041`. The base is judged with the current `.docket.json`, so a change that sets a type's
+  `decisions` to false releases that type's decisions in the same change; review such an edit as a deletion.
 - **Renumbering** is an error (`DK041`). A decision is matched across revisions by its title, the heading text after
   `Decision <N>`, folded for case and spacing. A decision whose title now sits under another number was renumbered.
 - **Changing a doc's declared `id`** is an error (`DK042`), reported once. Its decisions are compared under the new id,

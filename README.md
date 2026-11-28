@@ -17,7 +17,8 @@ The files stay the source of truth. The graph is generated from them on every ru
   frontmatter. Citing a superseded decision is a warning.
 - **Permanence.** With `--since <rev>`, a decision that existed there may not be deleted unless it was already
   superseded, and may not be renumbered. A doc's `id` may not change. Rewording is fine: git keeps the old text, so
-  decision records do not have to be append-only.
+  decision records do not have to be append-only. A decision in a doc whose type may not hold decisions (`DK031`) is
+  exempt, so it can be moved into a decision record.
 
 ```yaml
 ---

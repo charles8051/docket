@@ -53,7 +53,11 @@ public sealed record ParsedDoc(
 /// <summary>A document in the graph. <see cref="Provisional"/> is true when the id was derived from the path.</summary>
 public sealed record DocNode(string Id, string Path, string? Type, string? Status, bool Provisional, IReadOnlyList<int> Issues);
 
-public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "");
+/// <summary>
+/// A decision in the graph. <see cref="Misplaced"/> is true when its doc's type may not hold decisions (DK031): it has an
+/// id so references resolve, but it is not permanent.
+/// </summary>
+public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "", bool Misplaced = false);
 
 /// <summary>An edge. <see cref="Kind"/> is <c>link</c>, <c>ref</c>, or <c>relation:&lt;name&gt;</c>.</summary>
 public sealed record Edge(string From, string To, string Kind);

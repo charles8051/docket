@@ -24,7 +24,8 @@ public static partial class GraphBuilder
             // Decisions are permanent, so only a type meant to hold them may. They still get ids here, so a reference to
             // one keeps resolving while the doc is fixed. An unknown type is DK005's to report, not this rule's.
             var type = nodes[doc].Type ?? options.TypeOf(doc.Path);
-            if (doc.Decisions.Count > 0 && options.EffectiveTypes.TryGetValue(type, out var spec) && !spec.Decisions)
+            var misplaced = options.EffectiveTypes.TryGetValue(type, out var spec) && !spec.Decisions;
+            if (doc.Decisions.Count > 0 && misplaced)
             {
                 diagnostics.Add(
                     Error(
@@ -40,7 +41,7 @@ public static partial class GraphBuilder
             foreach (var group in doc.Decisions.GroupBy(d => d.Number))
             {
                 var first = group.First();
-                var node = new DecisionNode(Schema.DecisionId(docId, first.Number), docId, first.Number, first.SupersededBy, first.Title);
+                var node = new DecisionNode(Schema.DecisionId(docId, first.Number), docId, first.Number, first.SupersededBy, first.Title, misplaced);
                 decisions.Add(node);
                 decisionsById[node.Id] = node;
                 foreach (var dup in group.Skip(1))

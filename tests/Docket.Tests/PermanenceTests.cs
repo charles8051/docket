@@ -53,6 +53,39 @@ public sealed class PermanenceTests
         found.Should().OnlyContain(d => d.Path == "docs/a.md");
     }
 
+    private static string Spec(string id, string body) => $"---\nid: {id}\ntype: feature-spec\n---\n\n# Spec\n\n{body}";
+
+    [Fact]
+    public void A_decision_in_a_type_that_may_not_hold_decisions_may_be_moved_out()
+    {
+        var before = new[] { ("docs/s.md", Spec("s", Two)), ("docs/a.md", Adr("a", "Context.\n")) };
+        var after = new[] { ("docs/s.md", Spec("s", "See the ADR.\n")), ("docs/a.md", Adr("a", Two)) };
+        Compare(before, after).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_heading_that_only_read_like_a_decision_may_be_reworded()
+    {
+        var before = Spec("s", "## Decision 23 is a layering inversion\n\nText.\n");
+        var after = Spec("s", "## The layering inversion in Decision 23\n\nText.\n");
+        Compare([("docs/s.md", before)], [("docs/s.md", after)]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Renumbering_a_decision_in_a_type_that_may_not_hold_decisions_is_not_DK041()
+    {
+        var after = "## Decision 2 — Use a queue\n\nText.\n\n## Decision 3 — Retry three times\n\nText.\n";
+        Compare([("docs/s.md", Spec("s", Two))], [("docs/s.md", Spec("s", after))]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_decision_record_beside_a_misplaced_one_stays_permanent()
+    {
+        var before = new[] { ("docs/s.md", Spec("s", Two)), ("docs/a.md", Adr("a", Two)) };
+        var after = new[] { ("docs/s.md", Spec("s", "Gone.\n")), ("docs/a.md", Adr("a", "## Decision 1 — Use a queue\n")) };
+        Compare(before, after).Select(d => (d.Code, d.Subject)).Should().BeEquivalentTo([("DK040", "a/D2")]);
+    }
+
     [Fact]
     public void A_decision_superseded_on_the_base_may_be_deleted()
     {

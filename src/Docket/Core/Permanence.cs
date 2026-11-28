@@ -5,7 +5,7 @@ namespace Docket.Core;
 
 /// <summary>
 /// Decision IDs are permanent. Compares the graph at a base revision with the graph now and reports a decision that
-/// was deleted without first being superseded (DK040), one whose title moved to another number (DK041), and a doc
+/// was deleted without first being superseded (DK040), unless its doc's type may not hold decisions, one whose title moved to another number (DK041), and a doc
 /// whose declared id changed (DK042). Rewording a decision is allowed: git keeps the old text. Pure: two graphs in,
 /// diagnostics out.
 /// </summary>
@@ -36,6 +36,11 @@ public static partial class Permanence
         {
             // A superseded decision has done its job: it may be deleted, and its number reused for nothing else matters.
             if (was.SupersededBy is not null)
+                continue;
+
+            // A decision in a doc whose type may not hold decisions was never a decision record (DK031). Moving it to
+            // one, or rewording a heading that only looked like a decision, is the fix, so it is not held in place.
+            if (was.Misplaced)
                 continue;
 
             var docId = renamed.GetValueOrDefault(was.DocId, was.DocId);
