@@ -173,8 +173,13 @@ public static partial class DocParser
             if (!match.Success)
             {
                 // A number no `[[doc/DN]]` can reach (seven digits, a leading zero, a non-ASCII digit) is not a decision.
-                if (LooksLikeDecision().IsMatch(title))
+                // A well-formed number followed by prose (`Decision 23 is a layering inversion`) is a heading about a
+                // decision, and is not reported.
+                var loose = LooksLikeDecision().Match(title);
+                if (loose.Success && !WellFormedNumber().IsMatch(loose.Groups[1].Value))
                     diagnostics.Add(new Diagnostic("DK032", Severity.Warning, path, heading.Line + 1, title.Trim(), $"`{title.Trim()}` is not a decision: its number must be 0 to 999999, in ASCII digits with no leading zero"));
+                else if (!loose.Success && heading.Level > 2 && NumberedHeading().IsMatch(title) && (NumberedDecision().IsMatch(title) || UnderDecisionSection(headings, i)))
+                    diagnostics.Add(new Diagnostic("DK033", Severity.Warning, path, heading.Line + 1, title.Trim(), $"`{title.Trim()}` is numbered like a decision but is not one: only a heading that starts `Decision <N>` declares one"));
                 continue;
             }
 
@@ -292,11 +297,39 @@ public static partial class DocParser
     private static Diagnostic Error(string code, string path, int line, string subject, string message) =>
         new(code, Severity.Error, path, line, subject, message);
 
-    [GeneratedRegex(@"^Decision\s+(0|[1-9][0-9]{0,5})(?![\p{L}\p{N}_])", RegexOptions.CultureInvariant)]
+    /// <summary>The heading's nearest enclosing heading reads `Decision` or `Decisions`, with no number.</summary>
+    private static bool UnderDecisionSection(List<HeadingBlock> headings, int index)
+    {
+        var level = headings[index].Level;
+        for (var j = index - 1; j >= 0; j--)
+        {
+            if (headings[j].Level < level)
+                return DecisionSection().IsMatch(InlineText(headings[j].Inline));
+        }
+
+        return false;
+    }
+
+    // The number ends the heading or is followed by a separator, so `Decision 23 is …` is not a decision.
+    [GeneratedRegex(@"^Decision\s+(0|[1-9][0-9]{0,5})(?=\s*(?:[—–:.,(\-]|$))", RegexOptions.CultureInvariant)]
     private static partial Regex DecisionTitle();
 
-    [GeneratedRegex(@"^Decision\s+\p{N}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^Decision\s+(\p{N}+)", RegexOptions.CultureInvariant)]
     private static partial Regex LooksLikeDecision();
+
+    [GeneratedRegex(@"^(0|[1-9][0-9]{0,5})$", RegexOptions.CultureInvariant)]
+    private static partial Regex WellFormedNumber();
+
+    /// <summary>`1. Title`, `1 — Title`, `§1 — Title`: a number, then a separator.</summary>
+    [GeneratedRegex(@"^§?\s*\p{N}+\s*[—–:.\-]", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberedHeading();
+
+    /// <summary>`§1 — Decision 17: Title`: a section number in front of the decision number.</summary>
+    [GeneratedRegex(@"^§?\s*\p{N}+\s*[—–:.\-]\s*Decision\s+\p{N}+(?=\s*(?:[—–:.,(\-]|$))", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberedDecision();
+
+    [GeneratedRegex(@"^\s*Decisions?\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex DecisionSection();
 
     [GeneratedRegex(@"^\s*[*_]*Superseded-by:[*_]*\s*(.+)$")]
     private static partial Regex SupersededLine();

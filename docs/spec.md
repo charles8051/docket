@@ -83,6 +83,16 @@ A heading of the form `Decision <N>` at levels 2 to 4 declares decision `<doc-id
 `search-adr/D3`. `N` runs from 0 to 999999, in ASCII digits with no leading zero. The numbers already in the docs become the IDs, so no decision is
 renumbered.
 
+The number ends the heading or is followed by a separator: `—`, `–`, `-`, `:`, `.`, `,` or `(`. A heading such as
+`Decision 23 is a layering inversion` is about a decision and declares none.
+
+No other shape declares a decision. Two that read like one are reported as `DK033`:
+
+- a numbered heading (`### 1. Title`, `### 1 — Title`) whose enclosing heading is `Decision` or `Decisions`;
+- a section number in front of a decision number (`### §1 — Decision 17: Title`), under any heading.
+
+Bullets and numbered lists are never decisions, and are not reported.
+
 A decision is superseded when a line in its section starts `Superseded-by:` followed by a reference. A live decision
 is never deleted. Once a decision is superseded on the base revision, a later change may delete it (see Decision
 permanence).
@@ -124,6 +134,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
 | `DK031` | error | A doc declares decisions, but its type does not hold decisions. Reported once per doc |
 | `DK032` | warning | A heading reads `Decision <N>`, but `N` is not 0 to 999999 in ASCII digits, so it is not a decision |
+| `DK033` | warning | A heading is numbered like a decision but does not start `Decision <N>`, so it is not a decision (see Decision IDs) |
 | `DK040` | error, with `--since` | A decision on the base revision, not superseded there, is gone |
 | `DK041` | error, with `--since` | A decision's title now sits under a different number: it was renumbered |
 | `DK042` | error, with `--since` | A doc at the same path declares a different `id` than on the base revision |
