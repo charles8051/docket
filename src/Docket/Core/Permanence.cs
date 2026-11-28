@@ -32,6 +32,11 @@ public static partial class Permanence
                 diagnostics.Add(Error("DK042", now.Path, was.Id, $"this doc's id was `{was.Id}` on {baseLabel} and is now `{now.Id}`; ids never change"));
         }
 
+        // Titles each (doc, number) held at base. A repeated number (DK030) holds more than one.
+        var beforeTitles = before
+            .Decisions.GroupBy(d => (d.DocId, d.Number))
+            .ToDictionary(g => g.Key, g => g.Select(d => Normalize(d.Title)).ToHashSet(StringComparer.Ordinal));
+
         foreach (var was in before.Decisions)
         {
             // A superseded decision has done its job: it may be deleted, and its number reused for nothing else matters.
@@ -51,9 +56,16 @@ public static partial class Permanence
             if (now is not null && (title.Length == 0 || Normalize(now.Title) == title))
                 continue;
 
+            // A number is the title's new home only if it did not already hold that title at base: a superseded D1 and
+            // its successor D2 may share a title, and rewording D2 later moves nothing.
             var moved = title.Length == 0
                 ? null
-                : after.Decisions.FirstOrDefault(d => d.DocId == docId && d.Number != was.Number && Normalize(d.Title) == title);
+                : after.Decisions.FirstOrDefault(d =>
+                    d.DocId == docId
+                    && d.Number != was.Number
+                    && Normalize(d.Title) == title
+                    && !(beforeTitles.TryGetValue((was.DocId, d.Number), out var held) && held.Contains(title))
+                );
 
             if (moved is not null)
             {

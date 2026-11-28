@@ -93,7 +93,9 @@ No other shape declares a decision. Two that read like one are reported as `DK03
 
 Bullets and numbered lists are never decisions, and are not reported.
 
-A decision is superseded when a line in its section starts `Superseded-by:` followed by a reference. A live decision
+A decision is superseded when a line in its section starts `Superseded-by:` followed by a reference. The section runs
+to the next heading at the same or a higher level, or to the next decision heading at any level. Lines in code blocks
+do not count. A live decision
 is never deleted. Once a decision is superseded on the base revision, a later change may delete it (see Decision
 permanence).
 
@@ -155,7 +157,9 @@ now:
   is `DK040` or `DK041`. The base is judged with the current `.docket.json`, so a change that sets a type's
   `decisions` to false releases that type's decisions in the same change; review such an edit as a deletion.
 - **Renumbering** is an error (`DK041`). A decision is matched across revisions by its title, the heading text after
-  `Decision <N>`, folded for case and spacing. A decision whose title now sits under another number was renumbered.
+  `Decision <N>`, folded for case and spacing. A decision whose title now sits under another number was renumbered,
+  unless that number already held the title at the base revision. A superseded decision and its successor may share
+  a title, and rewording the successor later is not a renumbering.
 - **Changing a doc's declared `id`** is an error (`DK042`), reported once. Its decisions are compared under the new id,
   so the same change is not reported again per decision. Giving a provisional doc its first declared id is not a
   change.

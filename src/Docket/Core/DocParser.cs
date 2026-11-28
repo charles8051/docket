@@ -29,7 +29,7 @@ public static partial class DocParser
 
         var headings = document.Descendants<HeadingBlock>().ToList();
         var anchors = Anchors(headings, text);
-        var decisions = Decisions(source.Path, headings, lines, diagnostics);
+        var decisions = Decisions(source.Path, headings, lines, CodeLines(document, text), diagnostics);
         var links = Links(document);
         var wikiRefs = WikiRefs(document, text);
 
@@ -160,7 +160,27 @@ public static partial class DocParser
         return anchors;
     }
 
-    private static List<DecisionHeading> Decisions(string path, List<HeadingBlock> headings, string[] lines, List<Diagnostic> diagnostics)
+    /// <summary>The 0-based lines inside fenced or indented code blocks, fences included.</summary>
+    private static HashSet<int> CodeLines(MarkdownDocument document, string text)
+    {
+        var result = new HashSet<int>();
+        foreach (var block in document.Descendants<CodeBlock>())
+        {
+            var end = block.Line;
+            for (var k = block.Span.Start; k < block.Span.End && k < text.Length; k++)
+            {
+                if (text[k] == '\n')
+                    end++;
+            }
+
+            for (var line = block.Line; line <= end; line++)
+                result.Add(line);
+        }
+
+        return result;
+    }
+
+    private static List<DecisionHeading> Decisions(string path, List<HeadingBlock> headings, string[] lines, HashSet<int> codeLines, List<Diagnostic> diagnostics)
     {
         var decisions = new List<DecisionHeading>();
         for (var i = 0; i < headings.Count; i++)
@@ -183,11 +203,12 @@ public static partial class DocParser
                 continue;
             }
 
-            // The section runs to the next heading at the same or a higher level.
+            // The section runs to the next heading at the same or a higher level, or to the next decision at any level:
+            // a nested decision's `Superseded-by:` is its own.
             var endLine = lines.Length;
             for (var j = i + 1; j < headings.Count; j++)
             {
-                if (headings[j].Level <= heading.Level)
+                if (headings[j].Level <= heading.Level || DecisionTitle().IsMatch(InlineText(headings[j].Inline)))
                 {
                     endLine = headings[j].Line;
                     break;
@@ -198,6 +219,8 @@ public static partial class DocParser
             int? supersededLine = null;
             for (var line = heading.Line + 1; line < endLine && line < lines.Length; line++)
             {
+                if (codeLines.Contains(line))
+                    continue;
                 var sup = SupersededLine().Match(lines[line]);
                 if (!sup.Success)
                     continue;
