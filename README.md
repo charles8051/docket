@@ -43,9 +43,11 @@ jobs:
       - uses: charles8051/docket@v0.2.0 # or the tag's commit SHA, so a moved tag cannot change what runs
 ```
 
-The action runs `docket check` from its own source at the pinned tag, so CI needs no package feed. On a pull
-request it also fetches the base branch and checks decision permanence against it (input `since`, default `auto`;
-`none` turns it off). A private
+The action runs `docket check` from its own source at the pinned tag, so CI needs no package feed. It compares
+with the revision the change lands on: the merge commit's first parent on a pull request, the previous tip on a push.
+Only errors that revision does not have fail, so a red main does not fail unrelated pull requests, and decision ids
+are checked for permanence against it (input `since`, default `auto`; `none` checks against the baseline alone). A
+private
 repository using it must be owned by the same account, and this repository's Actions access must be set to allow
 repositories owned by that user.
 
@@ -83,9 +85,10 @@ Declaring it replaces that list, so a repo names exactly the kinds of document i
 folder prefix. Anything else is an exact path. Every exemption needs a reason. An unknown key
 is an error, so a typo cannot switch a check off.
 
-With a baseline, `check` passes only when the current errors match the file exactly. A new error fails. So does a
-fixed error that is still listed: run `docket baseline` in the same change, and the file stays true. Identities carry
-no line numbers, so an unrelated edit does not churn it.
+`check` fails only on an error that is not known. With `--since`, the known errors are that revision's, plus any
+the baseline lists, so a change can record an error it means to add. Without it, they are the baseline's. A listed
+error that is gone is reported but never fails, so a stale or mismerged baseline cannot turn a branch red; run
+`docket baseline` to drop it. Identities carry no line numbers, so an unrelated edit does not churn the file.
 
 ## Run it locally
 
@@ -107,8 +110,8 @@ dotnet tool install --global Docket --add-source https://nuget.pkg.github.com/ch
 
 | Code | Meaning |
 |---|---|
-| `0` | Clean, or matches the baseline |
-| `1` | Errors, a baseline mismatch, or docs `migrate` had to skip |
+| `0` | No errors that are not known |
+| `1` | New errors, or docs `migrate` had to skip |
 | `2` | Usage error, a malformed `.docket.json`, or not a git repository |
 
 ## Design

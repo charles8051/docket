@@ -1,9 +1,9 @@
 namespace Docket.Core;
 
 /// <summary>
-/// The ratchet. A baseline lists known errors by identity (<c>Code::Path::Subject</c>), one per line. A check against
-/// it fails on an error that is not listed, and equally on a listed error that is gone, so the list only shrinks and
-/// always stays true. Identities carry no line numbers, so unrelated edits above an error do not churn the file.
+/// The ratchet. A baseline lists known errors by identity (<c>Code::Path::Subject</c>), one per line. A check fails on
+/// an error that is not listed (see <see cref="Gate"/>). Identities carry no line numbers, so unrelated edits above an
+/// error do not churn the file.
 /// </summary>
 public static class Baseline
 {
@@ -14,7 +14,7 @@ public static class Baseline
 
     private const string Header =
         "# docket baseline: known errors, one identity per line (Code::Path::Subject).\n"
-        + "# Regenerate with `docket baseline`. A check fails when an error is added, or fixed but still listed.\n";
+        + "# Regenerate with `docket baseline`. A check fails on an error that is not listed.\n";
 
     /// <summary>Identities from a baseline file. Blank lines and lines starting with <c>#</c> are ignored.</summary>
     public static IReadOnlyList<string> Parse(string text) =>

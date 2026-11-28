@@ -164,12 +164,26 @@ public static partial class GraphBuilder
             if (id.Length == 0 || taken.ContainsKey(id))
                 id = $"{id}-{options.TypeOf(doc.Path)}";
             if (taken.ContainsKey(id) || !Schema.IsDocId(id))
-                id = IdConvention.FromFullPath(doc.Path);
+                id = Unclaimed(IdConvention.FromFullPath(doc.Path), taken);
             taken[id] = doc;
             nodes[doc] = new DocNode(id, doc.Path, doc.Frontmatter?.Type, doc.Frontmatter?.Status, true, doc.Frontmatter?.Issues ?? []);
         }
 
         return nodes;
+    }
+
+    /// <summary>The path-derived id, or the first free <c>-2</c>, <c>-3</c>... suffix of it. Never an id already taken.</summary>
+    private static string Unclaimed(string fromPath, Dictionary<string, ParsedDoc> taken)
+    {
+        var stem = Schema.IsDocId(fromPath) ? fromPath : "doc";
+        if (stem == fromPath && !taken.ContainsKey(stem))
+            return stem;
+        for (var n = 2; ; n++)
+        {
+            var id = $"{stem}-{n}";
+            if (!taken.ContainsKey(id))
+                return id;
+        }
     }
 
     private static void CheckLink(

@@ -29,7 +29,7 @@ public static partial class DocParser
 
         var headings = document.Descendants<HeadingBlock>().ToList();
         var anchors = Anchors(headings, text);
-        var decisions = Decisions(headings, lines);
+        var decisions = Decisions(source.Path, headings, lines, diagnostics);
         var links = Links(document);
         var wikiRefs = WikiRefs(document, text);
 
@@ -160,7 +160,7 @@ public static partial class DocParser
         return anchors;
     }
 
-    private static List<DecisionHeading> Decisions(List<HeadingBlock> headings, string[] lines)
+    private static List<DecisionHeading> Decisions(string path, List<HeadingBlock> headings, string[] lines, List<Diagnostic> diagnostics)
     {
         var decisions = new List<DecisionHeading>();
         for (var i = 0; i < headings.Count; i++)
@@ -171,7 +171,12 @@ public static partial class DocParser
             var title = InlineText(heading.Inline);
             var match = DecisionTitle().Match(title);
             if (!match.Success)
+            {
+                // A number no `[[doc/DN]]` can reach (seven digits, a leading zero, a non-ASCII digit) is not a decision.
+                if (LooksLikeDecision().IsMatch(title))
+                    diagnostics.Add(new Diagnostic("DK032", Severity.Warning, path, heading.Line + 1, title.Trim(), $"`{title.Trim()}` is not a decision: its number must be 0 to 999999, in ASCII digits with no leading zero"));
                 continue;
+            }
 
             // The section runs to the next heading at the same or a higher level.
             var endLine = lines.Length;
@@ -287,8 +292,11 @@ public static partial class DocParser
     private static Diagnostic Error(string code, string path, int line, string subject, string message) =>
         new(code, Severity.Error, path, line, subject, message);
 
-    [GeneratedRegex(@"^Decision\s+(\d+)\b")]
+    [GeneratedRegex(@"^Decision\s+(0|[1-9][0-9]{0,5})(?![\p{L}\p{N}_])", RegexOptions.CultureInvariant)]
     private static partial Regex DecisionTitle();
+
+    [GeneratedRegex(@"^Decision\s+\p{N}", RegexOptions.CultureInvariant)]
+    private static partial Regex LooksLikeDecision();
 
     [GeneratedRegex(@"^\s*[*_]*Superseded-by:[*_]*\s*(.+)$")]
     private static partial Regex SupersededLine();

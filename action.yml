@@ -14,8 +14,9 @@ inputs:
     default: ${{ github.workspace }}
   since:
     description: >
-      Revision to check decision-id permanence against. `auto` uses the pull request's base branch, fetched here, and
-      skips the check outside a pull request. `none` skips it. Anything else is passed to `--since` as given.
+      Revision to compare with: only errors it does not have fail, and decision ids must be permanent against it.
+      `auto` uses the merge commit's first parent on a pull request or merge queue, and the previous tip on a push,
+      fetched here if missing. `none` checks against the baseline alone. Anything else is passed to `--since` as given.
     required: false
     default: auto
 
@@ -39,6 +40,7 @@ runs:
         DOCKET_ARGS: ${{ inputs.args }}
         DOCKET_REPO: ${{ inputs.repo }}
         DOCKET_SINCE: ${{ inputs.since }}
+        DOCKET_BEFORE: ${{ github.event.before }}
         DOTNET_NOLOGO: 'true'
         DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
       run: |
@@ -48,10 +50,37 @@ runs:
           case "$DOCKET_SINCE" in
             none | "") ;;
             auto)
-              if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
-                # A shallow fetch is enough: the check reads the base tree, not its history.
-                git -C "$DOCKET_REPO" fetch --quiet --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/docket/base"
-                since_args=(--since refs/docket/base)
+              git_repo() { git -C "$DOCKET_REPO" "$@"; }
+              # Fetch a commit only when it is missing, and with a depth only into a shallow clone: a depth on a full
+              # clone would make it shallow for every later step.
+              ensure_commit() {
+                git_repo cat-file -e "$1^{commit}" 2>/dev/null && return 0
+                if [[ "$(git_repo rev-parse --is-shallow-repository)" == true ]]; then
+                  git_repo fetch --quiet --no-tags --depth="$2" origin "$3" || return 1
+                else
+                  git_repo fetch --quiet --no-tags origin "$3" || return 1
+                fi
+                git_repo cat-file -e "$1^{commit}" 2>/dev/null
+              }
+              base=""
+              case "${GITHUB_EVENT_NAME:-}" in
+                pull_request | merge_group)
+                  # The merge commit's first parent is exactly the tree this change merges into. The base branch's
+                  # tip is not: it moves, and a re-run would read decisions added since as deleted here.
+                  if ensure_commit "$GITHUB_SHA^1" 2 "$GITHUB_SHA"; then
+                    base="$(git_repo rev-parse "$GITHUB_SHA^1")"
+                  fi
+                  ;;
+                push)
+                  if [[ -n "$DOCKET_BEFORE" && ! "$DOCKET_BEFORE" =~ ^0+$ ]] && ensure_commit "$DOCKET_BEFORE" 1 "$DOCKET_BEFORE"; then
+                    base="$DOCKET_BEFORE"
+                  fi
+                  ;;
+              esac
+              if [[ -n "$base" ]]; then
+                since_args=(--since "$base")
+              elif [[ "${GITHUB_EVENT_NAME:-}" =~ ^(pull_request|merge_group|push)$ ]]; then
+                echo "::warning::docket: no base revision for this ${GITHUB_EVENT_NAME} event; checking against the baseline only"
               fi
               ;;
             *) since_args=(--since "$DOCKET_SINCE") ;;

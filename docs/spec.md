@@ -80,7 +80,7 @@ migration alike.
 ## Decision IDs
 
 A heading of the form `Decision <N>` at levels 2 to 4 declares decision `<doc-id>/D<N>`, for example
-`search-adr/D3`. `N` runs from 1 to 999999. The numbers already in the docs become the IDs, so no decision is
+`search-adr/D3`. `N` runs from 0 to 999999, in ASCII digits with no leading zero. The numbers already in the docs become the IDs, so no decision is
 renumbered.
 
 A decision is superseded when a line in its section starts `Superseded-by:` followed by a reference. A live decision
@@ -123,6 +123,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK023` | error | A relative link to a non-markdown file pins a line (`#L54`, `#L54-L60`) |
 | `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
 | `DK031` | error | A doc declares decisions, but its type does not hold decisions. Reported once per doc |
+| `DK032` | warning | A heading reads `Decision <N>`, but `N` is not 0 to 999999 in ASCII digits, so it is not a decision |
 | `DK040` | error, with `--since` | A decision on the base revision, not superseded there, is gone |
 | `DK041` | error, with `--since` | A decision's title now sits under a different number: it was renumbered |
 | `DK042` | error, with `--since` | A doc at the same path declares a different `id` than on the base revision |
@@ -149,7 +150,8 @@ now:
 A bare `## Decision 3` heading has no title to match by, so only its absence is checked.
 
 The base revision is read from git (`git ls-tree` and `git cat-file`), not from the working tree. The action passes the
-pull request's base branch automatically.
+merge commit's first parent on a pull request or merge queue, and the previous tip (`github.event.before`) on a push.
+The base branch's current tip would be wrong: it moves, and a re-run would read decisions added since as deleted.
 
 ## Configuration
 
@@ -185,9 +187,18 @@ be rewritten.
 
 ## The baseline
 
-The baseline lists known errors by identity, one per line, with `#` comments allowed. With a baseline, `check` passes
-only when the current errors match it as a multiset. A new error fails. A fixed error still listed fails too, so the
-list only shrinks and stays true. One error becoming two is a change.
+The baseline lists known errors by identity, one per line, with `#` comments allowed. Errors compare as a multiset,
+so one error becoming two is a new error.
+
+`check` fails only on an error that is not known. With `--since <rev>`, the known errors are, per identity, the higher
+of that revision's count and the baseline's. A change inherits its base's errors, so a red main does not fail
+unrelated pull requests, and it can still record an error it means to add. Without `--since`, the known errors are
+the baseline's.
+
+A listed error that is gone is reported and never fails the check. Two branches that each fix one copy of a repeated
+error merge cleanly to a baseline with one copy too many. Failing on that would turn main red for a change nobody
+made. The cost is slack: a fixed error could come back unnoticed while its stale entry stays, so the check prints
+how many entries are gone.
 
 A configured baseline file that does not exist is an empty baseline, so the gate fails closed rather than switching
 itself off.

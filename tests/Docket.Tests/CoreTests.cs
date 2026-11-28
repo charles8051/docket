@@ -257,7 +257,8 @@ public sealed class CoreTests
 
     [Theory]
     [InlineData("[[a/D999999999999999999]]")]
-    [InlineData("[[a/D0]]")]
+    [InlineData("[[a/D01]]")]
+    [InlineData("[[a/D1234567]]")]
     [InlineData("[[a--b]]")]
     public void An_out_of_range_or_malformed_reference_is_DK003_not_a_crash(string body) =>
         Codes(Run(("docs/a.md", Doc("a", body: body)))).Should().Equal("DK003");

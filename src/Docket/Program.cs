@@ -9,21 +9,22 @@ const string Usage = """
     docket baseline [--repo <dir>] [--baseline <file>]
     docket migrate  [--repo <dir>] [--write]
 
-      check     report broken references and invalid frontmatter. With a baseline, fail only when the set of
-                errors differs from it: a new error, or a fixed one still listed.
+      check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
+                with --since, the errors at that revision; otherwise, the baseline's.
       baseline  write the current errors to the baseline file
       migrate   add frontmatter (id and type) to every doc that has none; prints the plan unless --write
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
-      --since                also check decision ids are permanent against this revision (a branch, tag or SHA)
+      --since                compare with this revision (a branch, tag or SHA): fail only on errors it does not have,
+                             and check decision ids are permanent against it
       --require-frontmatter  a doc without frontmatter is an error, as if .docket.json said so
       --graph                also write the graph as JSON to this path
       --errors-only          print errors, not warnings
       --write                apply the migration instead of printing it
 
     Settings live in .docket.json at the repository root.
-    Exit codes: 0 clean, 1 errors (or a baseline mismatch, or docs skipped by migrate), 2 usage or environment failure.
+    Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
 if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate"))
@@ -88,6 +89,7 @@ string Read(string path) => File.ReadAllText(Path.Combine(repo, path));
 var options = config.ToOptions(requireFrontmatter);
 var graph = DocketRun.Check(files, Read, options);
 var baselinePath = baselineArg ?? config.Baseline;
+IReadOnlyList<string>? errorsAtBase = null;
 
 if (since is not null)
 {
@@ -95,6 +97,7 @@ if (since is not null)
     {
         var (baseFiles, readBase) = RepoFiles.AtRevision(repo, since);
         var before = DocketRun.Check(baseFiles, readBase, options);
+        errorsAtBase = Baseline.Errors(before);
         var permanence = Permanence.Check(before, graph, since);
         graph = graph with { Diagnostics = [.. graph.Diagnostics, .. permanence] };
     }
@@ -156,26 +159,41 @@ if (graphOut is not null)
     File.WriteAllText(graphOut, json);
 }
 
-if (baselinePath is null)
-    return errors > 0 ? 1 : 0;
+var errorsNowList = Baseline.Errors(graph);
 
 // A configured baseline that is missing is an empty one: every error is new. Failing closed beats a gate that
 // silently stops gating because a file was renamed.
-var full = Path.Combine(repo, baselinePath);
-var known = File.Exists(full) ? Baseline.Parse(File.ReadAllText(full)) : [];
-var comparison = Baseline.Compare(Baseline.Errors(graph), known);
-Console.WriteLine();
-if (comparison.Clean)
+IReadOnlyList<string>? baseline = null;
+if (baselinePath is not null)
 {
-    Console.WriteLine($"baseline {baselinePath}: matches ({known.Count} known errors)");
-    return 0;
+    var full = Path.Combine(repo, baselinePath);
+    baseline = File.Exists(full) ? Baseline.Parse(File.ReadAllText(full)) : [];
 }
 
-foreach (var id in comparison.Added)
-    Console.WriteLine($"NEW   {id}");
-foreach (var id in comparison.Removed)
-    Console.WriteLine($"GONE  {id}");
+if (errorsAtBase is null && baseline is null)
+    return errors > 0 ? 1 : 0;
+
+var knownLabel = (errorsAtBase, baseline) switch
+{
+    (not null, not null) => $"{since} and baseline {baselinePath}",
+    (not null, null) => since!,
+    _ => $"baseline {baselinePath}",
+};
+var verdict = Gate.Decide(errorsNowList, Gate.Known(errorsAtBase, baseline));
 Console.WriteLine();
-Console.WriteLine($"baseline {baselinePath}: {comparison.Added.Count} new, {comparison.Removed.Count} gone.");
-Console.WriteLine("Fix each NEW error. For each GONE one, run `docket baseline` so the file stays true.");
+foreach (var id in verdict.New)
+    Console.WriteLine($"NEW   {id}");
+Console.WriteLine($"against {knownLabel}: {verdict.New.Count} new, {verdict.Known} known");
+
+// A baseline entry that is gone never fails the check, but it is slack a fixed error could return through.
+if (baseline is not null)
+{
+    var staleness = Gate.Decide(errorsNowList, baseline);
+    if (staleness.Gone.Count > 0)
+        Console.WriteLine($"baseline {baselinePath} lists {staleness.Gone.Count} error(s) that are gone; run `docket baseline` to drop them");
+}
+
+if (verdict.Passes)
+    return 0;
+Console.WriteLine("Fix each NEW error, or, if it is to stay, record it with `docket baseline`.");
 return 1;
