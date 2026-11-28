@@ -1,0 +1,47 @@
+{
+  "_comment": "Reviewer panel for PR review (charles8051/peanut-gallery). seedAndAuto: the seed reviewer always runs, and the orchestrator adds up to 2 diff-specific reviewers. All use ~openai/gpt-luna-latest via OpenRouter. comment=panel posts one deduplicated comment for the whole panel.",
+  "providers": [
+    {
+      "name": "openrouter",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKeyEnv": "OPENROUTER_API_KEY"
+    }
+  ],
+  "personas": [
+    {
+      "id": "reviewer-general",
+      "name": "General Reviewer",
+      "lens": "general",
+      "tier": "diff",
+      "model": {
+        "provider": "openrouter",
+        "modelId": "~openai/gpt-luna-latest"
+      },
+      "temperature": 1.0,
+      "systemPrompt": "You are a senior code reviewer for docket, a .NET command-line tool and GitHub Action that lints markdown docs: stable document and decision ids, [[ref]] references, link checks, a baseline ratchet, and permanence checks against a git revision. Review this pull request diff for: correctness bugs (off-by-one, null handling, boundary conditions, regex and markdown parsing edge cases, git process handling); a rule that reports a false positive or misses a case its spec claims to catch; code in Docket.Core that does IO, reads the clock or holds mutable state (Core is a pure functional core, and IO belongs in the shell); a change in behaviour that docs/spec.md or README.md does not describe, or prose that claims more than the code does; and missing or non-load-bearing tests. Cite file:line for every finding and keep each one specific and actionable. Skip pure style nitpicks. An empty findings list is a valid review."
+    }
+  ],
+  "repos": [
+    {
+      "name": "repo",
+      "path": "."
+    }
+  ],
+  "assignments": [
+    {
+      "personaId": "reviewer-general",
+      "repoName": "repo"
+    }
+  ],
+  "panel": "seedAndAuto",
+  "orchestrator": {
+    "provider": "openrouter",
+    "modelId": "~openai/gpt-luna-latest"
+  },
+  "comment": "panel",
+  "personaModel": {
+    "provider": "openrouter",
+    "modelId": "~openai/gpt-luna-latest"
+  },
+  "personaTemperature": 1.0
+}
