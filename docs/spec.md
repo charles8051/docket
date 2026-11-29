@@ -176,6 +176,17 @@ The base revision is read from git (`git ls-tree` and `git cat-file`), not from 
 merge commit's first parent on a pull request or merge queue, and the previous tip (`github.event.before`) on a push.
 The base branch's current tip would be wrong: it moves, and a re-run would read decisions added since as deleted.
 
+## Stability
+
+Consumers pin a release, so an upgrade should not turn a green repository red:
+
+- **A new rule ships as a warning.** It becomes an error only in a later minor release, which says so in its release
+  notes, so each repository can fix or baseline the findings before taking it.
+- **The schema is frozen.** The frontmatter fields, the relation names, `issues`, `.docket.json`'s keys, the default
+  types and `typeRules`, the ID convention and its collision ranking, and the diagnostic codes do not change. A new
+  field or key needs a consumer that needs it, and is added, never renamed.
+- **A diagnostic's identity does not change**, so a baseline written by one release is read the same by the next.
+
 ## Configuration
 
 `.docket.json` at the repository root. Every field is optional, and an unknown key is an error.

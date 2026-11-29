@@ -34,3 +34,29 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./
+
+  # The self-contained single-file build the release ships, run on this repository's docs. Release-only breakage, such
+  # as reflection a single-file host cannot do, shows here on the pull request rather than on a tag.
+  release-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: >
+          dotnet publish src/Docket/Docket.csproj --configuration Release --runtime linux-x64
+          --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:InvariantGlobalization=true -p:DebugType=none --output out
+      - run: out/docket check --errors-only --repo .
+
+  # The action from source on a self-hosted runner, as a self-hosted consumer runs it: unprivileged, with the SDK
+  # installed into the tool cache. Push to main only, so it never runs a pull request's copy of this file.
+  dogfood-self-hosted:
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, linux, x64, docker]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./
