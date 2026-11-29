@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Usage: fetch-release.sh <owner/repo> <ref> <dest>
 #
-# Downloads the release build of docket for this machine and prints the path of the binary. Prints nothing, and exits
-# 0, when there is none to use: <ref> is not a release tag or a commit a release tag points at, the release has no
-# build for this platform, or the download fails. The caller then builds from source.
+# Downloads the release build of docket for this machine, verifies it, and prints the path of the binary. Prints
+# nothing, and exits 0, when there is none to use: <ref> is not a release tag or a commit a release tag points at, the
+# release has no build for this platform, the download fails, or gh is not installed to verify it. The caller then
+# builds from source. A build that fails verification exits 1: it is never run, and never silently replaced.
 #
-# <ref> is what a workflow pinned: a tag such as v0.6.0, or a 40-character commit SHA.
+# <ref> is what a workflow pinned: a tag such as v0.6.0 or v0.6.0-rc.1, or a 40-character commit SHA. Verifying needs
+# gh with a token in GH_TOKEN.
 set -euo pipefail
 
 repo="$1"
@@ -25,7 +27,7 @@ case "$(uname -s)/$(uname -m)" in
   *) note "no release build for $(uname -s)/$(uname -m)"; exit 0 ;;
 esac
 
-if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   tag="$ref"
 elif [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
   # The release tag whose commit is the pinned SHA. An annotated tag lists its commit on the peeled `^{}` line.
@@ -55,6 +57,18 @@ else
 fi
 if [[ -z "$expected" || "$expected" != "$actual" ]]; then
   note "$asset does not match SHA256SUMS on release $tag"
+  exit 1
+fi
+
+# The checksum only catches a damaged download: it comes from the same release. The attestation proves this build came
+# from this repository's release workflow at this tag.
+if ! command -v gh >/dev/null; then
+  note "gh is not installed, so the release build cannot be verified"
+  exit 0
+fi
+if ! gh attestation verify "$dest/$asset" --repo "$repo" --source-ref "refs/tags/$tag" \
+  --signer-workflow "$repo/.github/workflows/publish.yml" >/dev/null; then
+  note "$asset on release $tag failed attestation verification"
   exit 1
 fi
 

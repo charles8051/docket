@@ -5,7 +5,8 @@ name: Release
 # - the dotnet tool `Docket` to nuget.org, through trusted publishing: the job trades its OIDC token for a short-lived
 #   API key, so the repository holds no NuGet secret. The nuget.org policy names this file, `publish.yml`.
 # - a GitHub release with a self-contained build per platform, which the action downloads instead of building from
-#   source. The repository's releases are immutable, so once published, a release's assets cannot change.
+#   source. The repository's releases are immutable, so once published, a release's assets cannot change. Each build
+#   carries a build-provenance attestation, which the action verifies before running it.
 on:
   push:
     tags:
@@ -51,7 +52,8 @@ jobs:
       - name: Push to nuget.org
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+        # --skip-duplicate, so re-running every job after a later failure does not stop here.
+        run: dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
 
   build:
     needs: test
@@ -94,6 +96,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # build provenance
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -102,6 +106,10 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum docket-*.tar.gz > SHA256SUMS
+      # Proves each build came from this workflow at this tag, which a checksum from the same release cannot.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/docket-*.tar.gz
       # Created as a draft and published once every asset is attached: an immutable release takes no assets after.
       - name: Create the release
         env:
@@ -109,7 +117,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --generate-notes
+          # A re-run finds the draft an earlier attempt left, and finishes it.
+          if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            [[ "$draft" == true ]] || { echo "$TAG is already published"; exit 0; }
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --generate-notes
+          fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   # The published assets, fetched and run the way the action runs them, on each hosted platform.
