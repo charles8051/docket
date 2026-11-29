@@ -98,12 +98,13 @@ Docket is the dotnet tool `Docket` on nuget.org. Install it as a local tool, so 
 repository and everyone runs the same one:
 
 ```sh
-dotnet new tool-manifest          # once per repository: .config/dotnet-tools.json
+dotnet new tool-manifest          # once per repository: dotnet-tools.json at the root on current SDKs (.config/dotnet-tools.json on older ones)
 dotnet tool install Docket --version 0.6.0
 dotnet docket check
 ```
 
-Anyone else runs `dotnet tool restore` first. Keep the manifest's version equal to the action's pin. Then
+`dotnet docket` finds the manifest in either location. Anyone else runs `dotnet tool restore` first.
+Keep the manifest's version equal to the action's pin. Then
 `dotnet docket baseline` writes the baseline CI expects, and a newer local build cannot write one CI rejects.
 
 `docket check --graph graph.json` also writes the whole graph (docs, decisions, edges and diagnostics) as JSON.
