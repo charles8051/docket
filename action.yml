@@ -1,7 +1,8 @@
 name: docket
 description: Check a repository's markdown docs for broken references, IDs and frontmatter, against its baseline.
 
-# Runs docket from this action's own source at the pinned ref, so the consumer needs no package feed.
+# Runs the release build of the pinned version when there is one: a tag, or the commit a release tag points at. Any
+# other ref, or a release with no build for the runner, builds this action's own source instead.
 # Settings, the baseline included, come from .docket.json in the consumer's repository root.
 inputs:
   args:
@@ -23,9 +24,29 @@ inputs:
 runs:
   using: composite
   steps:
+    # github.action_path is <...>/_actions/<owner>/<repo>/<ref>, so it names the pinned ref. A local `uses: ./` names
+    # no release, and builds from source.
+    - name: fetch release
+      id: fetch
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        ref="$(basename "$ACTION_PATH")"
+        repo="$(basename "$(dirname "$(dirname "$ACTION_PATH")")")/$(basename "$(dirname "$ACTION_PATH")")"
+        bin="$(bash "$ACTION_PATH/scripts/fetch-release.sh" "$repo" "$ref" "$RUNNER_TEMP/docket-release")"
+        if [[ -n "$bin" ]]; then
+          echo "docket: release build for $ref"
+        else
+          echo "docket: no release build for $ref; building from source"
+        fi
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
     # Into the runner's tool cache rather than the default /usr/share/dotnet, which a self-hosted runner's unprivileged
     # user cannot write. On a hosted runner it changes nothing but the location.
     - uses: actions/setup-dotnet@v5
+      if: steps.fetch.outputs.bin == ''
       env:
         DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
       with:
@@ -41,6 +62,7 @@ runs:
         DOCKET_REPO: ${{ inputs.repo }}
         DOCKET_SINCE: ${{ inputs.since }}
         DOCKET_BEFORE: ${{ github.event.before }}
+        DOCKET_BIN: ${{ steps.fetch.outputs.bin }}
         DOTNET_NOLOGO: 'true'
         DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
       run: |
@@ -86,5 +108,10 @@ runs:
             *) since_args=(--since "$DOCKET_SINCE") ;;
           esac
         fi
+        if [[ -n "$DOCKET_BIN" ]]; then
+          docket=("$DOCKET_BIN")
+        else
+          docket=(dotnet run --configuration Release --project src/Docket/Docket.csproj -p:MinVerSkip=true --)
+        fi
         # shellcheck disable=SC2086 # DOCKET_ARGS is a word list on purpose.
-        dotnet run --configuration Release --project src/Docket/Docket.csproj -p:MinVerSkip=true -- $DOCKET_ARGS --repo "$DOCKET_REPO" "${since_args[@]}"
+        "${docket[@]}" $DOCKET_ARGS --repo "$DOCKET_REPO" "${since_args[@]}"

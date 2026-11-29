@@ -41,16 +41,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: charles8051/docket@v0.2.0 # or the tag's commit SHA, so a moved tag cannot change what runs
+      - uses: charles8051/docket@v0.6.0 # or the tag's commit SHA
 ```
 
-The action runs `docket check` from its own source at the pinned tag, so CI needs no package feed. It compares
+The action downloads the release build for the pinned version: a tag, or the commit a release tag points at. It needs
+no .NET on the runner and no package feed. Releases are immutable, so a published build cannot change after the
+fact. A ref that is not a release, or a platform with no build, falls back to building the action's source. It compares
 with the revision the change lands on: the merge commit's first parent on a pull request, the previous tip on a push.
 Only errors that revision does not have fail, so a red main does not fail unrelated pull requests, and decision ids
-are checked for permanence against it (input `since`, default `auto`; `none` checks against the baseline alone). A
-private
-repository using it must be owned by the same account, and this repository's Actions access must be set to allow
-repositories owned by that user.
+are checked for permanence against it (input `since`, default `auto`; `none` checks against the baseline alone).
 
 ## Adopt it in a repository
 
@@ -93,19 +92,33 @@ error that is gone is reported but never fails, so a stale or mismerged baseline
 
 ## Run it locally
 
-From a clone:
+Docket is the dotnet tool `Docket` on nuget.org. Install it as a local tool, so the version is recorded in the
+repository and everyone runs the same one:
 
 ```sh
-dotnet run --project src/Docket -- check --repo <path-to-repo>
+dotnet new tool-manifest          # once per repository: .config/dotnet-tools.json
+dotnet tool install Docket --version 0.6.0
+dotnet docket check
 ```
 
-Or install the tool from this owner's GitHub Packages feed, with a token that can read packages:
-
-```sh
-dotnet tool install --global Docket --add-source https://nuget.pkg.github.com/charles8051/index.json
-```
+Anyone else runs `dotnet tool restore` first. Keep the manifest's version equal to the action's pin. Then
+`dotnet docket baseline` writes the baseline CI expects, and a newer local build cannot write one CI rejects.
 
 `docket check --graph graph.json` also writes the whole graph (docs, decisions, edges and diagnostics) as JSON.
+
+From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
+
+## Use it without CI
+
+Install the local tool as above, adopt it, and run the check from a git hook. In `.git/hooks/pre-commit`:
+
+```sh
+#!/bin/sh
+exec dotnet docket check --errors-only
+```
+
+Without `--since`, the hook fails only on errors the baseline does not list, so the decision-permanence rules do not
+apply. To check them before pushing, run `dotnet docket check --since origin/main`.
 
 ## Exit codes
 

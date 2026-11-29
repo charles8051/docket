@@ -1,7 +1,11 @@
 name: Release
 
-# Pushing a `v*.*.*` tag tests, packs and pushes the dotnet tool to this owner's GitHub Packages NuGet feed.
-# The action needs no package: consumers pin `charles8051/docket@v<version>` and it runs from source.
+# Pushing a `v*.*.*` tag tests, then publishes that version two ways:
+#
+# - the dotnet tool `Docket` to nuget.org, through trusted publishing: the job trades its OIDC token for a short-lived
+#   API key, so the repository holds no NuGet secret. The nuget.org policy names this file, `publish.yml`.
+# - a GitHub release with a self-contained build per platform, which the action downloads instead of building from
+#   source. The repository's releases are immutable, so once published, a release's assets cannot change.
 on:
   push:
     tags:
@@ -9,14 +13,13 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  publish:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -26,9 +29,106 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet test Docket.slnx --configuration Release
+
+  nuget:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
       - run: dotnet pack src/Docket/Docket.csproj --configuration Release --output artifacts
-      - name: Push to GitHub Packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+  build:
+    needs: test
+    # A macOS single-file host must be signed, and only a macOS SDK signs it; the rest cross-publish from Linux.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-latest }
+          - { rid: win-x64, os: ubuntu-latest }
+          - { rid: osx-x64, os: macos-latest }
+          - { rid: osx-arm64, os: macos-latest }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      # Self-contained, so the action needs no .NET on the runner. Not trimmed: YAML parsing uses reflection.
+      - name: Publish
         run: >
-          dotnet nuget push "artifacts/*.nupkg"
-          --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
-          --api-key "${{ secrets.GITHUB_TOKEN }}"
+          dotnet publish src/Docket/Docket.csproj --configuration Release --runtime ${{ matrix.rid }}
+          --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:InvariantGlobalization=true -p:DebugType=none --output out
+      - name: Archive
+        # tar.gz on every platform, so one extraction path works everywhere, Git Bash on Windows included.
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar -czf "dist/docket-${{ matrix.rid }}.tar.gz" -C out "$(cd out && ls docket docket.exe 2>/dev/null)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docket-${{ matrix.rid }}
+          path: dist/*
+
+  release:
+    needs: [build, nuget]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum docket-*.tar.gz > SHA256SUMS
+      # Created as a draft and published once every asset is attached: an immutable release takes no assets after.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --generate-notes
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  # The published assets, fetched and run the way the action runs them, on each hosted platform.
+  smoke:
+    needs: release
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Fetch and run the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bin="$(scripts/fetch-release.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$RUNNER_TEMP/docket")"
+          [[ -n "$bin" ]] || { echo "::error::no release build for this runner"; exit 1; }
+          "$bin" check --errors-only --repo .
