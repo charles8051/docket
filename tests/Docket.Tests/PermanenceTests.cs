@@ -133,6 +133,27 @@ public sealed class PermanenceTests
     }
 
     [Fact]
+    public void A_new_doc_taking_an_existing_docs_provisional_id_is_DK043()
+    {
+        // The spec outranks the exploration, so it takes `rate-limiting` and the exploration falls to a suffixed id.
+        var exploration = ("docs/explorations/rate-limiting.md", "# Rate limiting\n");
+        var spec = ("docs/feature-specs/rate-limiting/spec.md", "# Rate limiting spec\n");
+        var found = Compare([exploration], [exploration, spec]);
+        found.Should().ContainSingle()
+            .Which.Should().Match<Diagnostic>(d =>
+                d.Code == "DK043" && d.Severity == Severity.Warning && d.Path == "docs/explorations/rate-limiting.md" && d.Subject == "rate-limiting");
+    }
+
+    [Fact]
+    public void Declaring_the_kept_id_after_a_DK043_is_clean()
+    {
+        var before = ("docs/explorations/rate-limiting.md", "# Rate limiting\n");
+        var declared = ("docs/explorations/rate-limiting.md", "---\nid: rate-limiting\ntype: exploration\n---\n# Rate limiting\n");
+        var spec = ("docs/feature-specs/rate-limiting/spec.md", "# Rate limiting spec\n");
+        Compare([before], [declared, spec]).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Giving_a_provisional_doc_its_declared_id_is_not_DK042()
     {
         var found = Compare([("docs/adr/0007-x.md", "# X\n\n" + Two)], [("docs/adr/0007-x.md", Adr("adr-0007", Two))]);

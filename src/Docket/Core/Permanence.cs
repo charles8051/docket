@@ -6,7 +6,8 @@ namespace Docket.Core;
 /// <summary>
 /// Decision IDs are permanent. Compares the graph at a base revision with the graph now and reports a decision that
 /// was deleted without first being superseded (DK040), unless its doc's type may not hold decisions, one whose title moved to another number (DK041), and a doc
-/// whose declared id changed (DK042). Rewording a decision is allowed: git keeps the old text. Pure: two graphs in,
+/// whose declared id changed (DK042). It warns when a doc's id passed to a different doc, which moves every reference to
+/// it without an error anywhere (DK043). Rewording a decision is allowed: git keeps the old text. Pure: two graphs in,
 /// diagnostics out.
 /// </summary>
 public static partial class Permanence
@@ -30,6 +31,17 @@ public static partial class Permanence
             renamed[was.Id] = now.Id;
             if (!was.Provisional && !now.Provisional)
                 diagnostics.Add(Error("DK042", now.Path, was.Id, $"this doc's id was `{was.Id}` on {baseLabel} and is now `{now.Id}`; ids never change"));
+            else if (afterDocs.TryGetValue(was.Id, out var taker))
+                diagnostics.Add(
+                    new(
+                        "DK043",
+                        Severity.Warning,
+                        now.Path,
+                        1,
+                        was.Id,
+                        $"`{was.Id}` named this doc on {baseLabel} and now names {taker.Path}, so references to it moved there; to keep them here, give this doc `id: {was.Id}` in frontmatter"
+                    )
+                );
         }
 
         // Titles each (doc, number) held at base. A repeated number (DK030) holds more than one.
