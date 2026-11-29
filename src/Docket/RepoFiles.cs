@@ -9,17 +9,7 @@ public static class RepoFiles
     /// <exception cref="InvalidOperationException">git failed or is not a repository.</exception>
     public static IReadOnlyList<string> List(string repo)
     {
-        var psi = new ProcessStartInfo("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("git did not start");
-        var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException(error.Trim());
+        var output = Run(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
 
         // --cached still lists a tracked file deleted in the working tree; it is not there to read or link to.
         return output
@@ -33,19 +23,24 @@ public static class RepoFiles
     /// <exception cref="InvalidOperationException">git failed, or <paramref name="revision"/> does not name a commit.</exception>
     public static (IReadOnlyList<string> Files, Func<string, string> Read) AtRevision(string repo, string revision)
     {
-        var files = Run(repo, ["ls-tree", "-r", "-z", "--name-only", revision])
+        // Paths are relative to the repo directory, as List returns them, but `rev:path` resolves from the
+        // repository root. With --repo pointing at a subdirectory the two differ by this prefix.
+        var prefix = Run(repo, ["rev-parse", "--show-prefix"]).TrimEnd('\n');
+
+        // --full-tree lists from the root whatever the directory. Only blobs have text: a gitlink is a commit.
+        var files = Run(repo, ["ls-tree", "-r", "-z", "--full-tree", revision])
             .Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(entry => entry.Split('\t', 2))
+            .Where(entry => entry[0].Split(' ')[1] == "blob" && entry[1].StartsWith(prefix, StringComparison.Ordinal))
+            .Select(entry => entry[1][prefix.Length..])
             .ToList();
 
         // One `git cat-file --batch` for every markdown file, rather than one `git show` process each.
         var markdown = files.Where(DocketRun.IsMarkdown).ToList();
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
-        var psi = new ProcessStartInfo("git", ["-C", repo, "cat-file", "--batch"])
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
+        var psi = Git(repo, ["cat-file", "--batch"]);
+        psi.RedirectStandardInput = true;
+        psi.StandardInputEncoding = Utf8;
         using (var process = Process.Start(psi) ?? throw new InvalidOperationException("git did not start"))
         {
             var input = process.StandardInput;
@@ -53,7 +48,7 @@ public static class RepoFiles
             var writer = Task.Run(() =>
             {
                 foreach (var path in markdown)
-                    input.WriteLine($"{revision}:{path}");
+                    input.WriteLine($"{revision}:{prefix}{path}");
                 input.Close();
             });
 
@@ -86,10 +81,21 @@ public static class RepoFiles
         return System.Text.Encoding.UTF8.GetString(bytes.ToArray());
     }
 
+    // git writes paths as UTF-8 bytes, and the default is the console code page, which on Windows garbles a
+    // non-ASCII path. No BOM, or the first line written to stdin would carry one.
+    private static readonly System.Text.UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    private static ProcessStartInfo Git(string repo, string[] args) => new("git", ["-C", repo, .. args])
+    {
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        StandardOutputEncoding = Utf8,
+        StandardErrorEncoding = Utf8,
+    };
+
     private static string Run(string repo, string[] args)
     {
-        var psi = new ProcessStartInfo("git", ["-C", repo, .. args]) { RedirectStandardOutput = true, RedirectStandardError = true };
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("git did not start");
+        using var process = Process.Start(Git(repo, args)) ?? throw new InvalidOperationException("git did not start");
         var output = process.StandardOutput.ReadToEnd();
         var error = process.StandardError.ReadToEnd();
         process.WaitForExit();
