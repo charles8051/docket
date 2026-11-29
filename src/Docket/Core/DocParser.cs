@@ -21,7 +21,7 @@ public static partial class DocParser
     public static ParsedDoc Parse(SourceDoc source)
     {
         // File.ReadAllText strips a BOM and decoding a git blob keeps it. Both sides must parse the same text.
-        var text = source.Text.TrimStart('\uFEFF').Replace("\r\n", "\n", StringComparison.Ordinal);
+        var text = (source.Text.StartsWith('\uFEFF') ? source.Text[1..] : source.Text).Replace("\r\n", "\n", StringComparison.Ordinal);
         var diagnostics = new List<Diagnostic>();
         var frontmatter = ParseFrontmatter(source.Path, text, diagnostics);
 
