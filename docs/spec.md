@@ -140,6 +140,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK040` | error, with `--since` | A decision on the base revision, not superseded there, is gone |
 | `DK041` | error, with `--since` | A decision's title now sits under a different number: it was renumbered |
 | `DK042` | error, with `--since` | A doc at the same path declares a different `id` than on the base revision |
+| `DK043` | warning, with `--since` | A doc's id on the base revision now belongs to a different doc, so references to it moved there |
 
 A diagnostic's identity is `Code::Path::Subject`, where the subject is the thing it is about: the link as written, the
 id, or `frontmatter`. Identities carry no line numbers.
@@ -163,6 +164,9 @@ now:
 - **Changing a doc's declared `id`** is an error (`DK042`), reported once. Its decisions are compared under the new id,
   so the same change is not reported again per decision. Giving a provisional doc its first declared id is not a
   change.
+- **An id passing to another doc** is a warning (`DK043`). A doc without frontmatter holds its id provisionally, and a
+  new doc that ranks higher can take it, which moves every reference without an error. Declaring the id in the
+  older doc's frontmatter keeps it there.
 - **Rewording** a decision, its title or its body, is allowed. Git keeps the old text, so decisions do not have to be
   append-only. Adding decisions and moving docs are allowed too.
 
