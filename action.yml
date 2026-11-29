@@ -115,4 +115,4 @@ runs:
           docket=(dotnet run --configuration Release --project src/Docket/Docket.csproj -p:MinVerSkip=true --)
         fi
         # shellcheck disable=SC2086 # DOCKET_ARGS is a word list on purpose.
-        "${docket[@]}" $DOCKET_ARGS --repo "$DOCKET_REPO" "${since_args[@]}"
+        "${docket[@]}" $DOCKET_ARGS --repo "$DOCKET_REPO" ${since_args[@]+"${since_args[@]}"}

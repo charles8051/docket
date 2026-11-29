@@ -46,7 +46,9 @@ jobs:
 
 The action downloads the release build for the pinned version: a tag, or the commit a release tag points at. It needs
 no .NET on the runner and no package feed. Releases are immutable, so a published build cannot change after the
-fact. A ref that is not a release, or a platform with no build, falls back to building the action's source. It compares
+fact. Before running a build, the action verifies its build-provenance attestation, which needs `attestations: read`
+when the job sets `permissions`. A ref that is not a release, a platform with no build, or a build that cannot be
+verified falls back to building the action's source. It compares
 with the revision the change lands on: the merge commit's first parent on a pull request, the previous tip on a push.
 Only errors that revision does not have fail, so a red main does not fail unrelated pull requests, and decision ids
 are checked for permanence against it (input `since`, default `auto`; `none` checks against the baseline alone).
