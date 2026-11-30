@@ -133,6 +133,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK021` | error | A relative link's `#anchor` matches no heading in the target |
 | `DK022` | warning | A relative link climbs above the repository root, so it cannot be checked |
 | `DK023` | error | A relative link to a non-markdown file pins a line (`#L54`, `#L54-L60`) |
+| `DK024` | warning | A fenced code block never closes, so it runs to the end of the file and hides every heading after it |
 | `DK030` | error | Two `Decision <N>` headings in one doc share `N` |
 | `DK031` | error | A doc declares decisions, but its type does not hold decisions. Reported once per doc |
 | `DK032` | warning | A heading reads `Decision <N>`, but `N` is not 0 to 999999 in ASCII digits, so it is not a decision |
