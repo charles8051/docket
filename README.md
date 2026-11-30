@@ -92,6 +92,9 @@ the baseline lists, so a change can record an error it means to add. Without it,
 error that is gone is reported but never fails, so a stale or mismerged baseline cannot turn a branch red; run
 `docket baseline` to drop it. Identities carry no line numbers, so an unrelated edit does not churn the file.
 
+A check prints only the errors that are new, and counts the known ones; `--verbose` prints those too. Under GitHub
+Actions each new error is also an `::error` annotation, so it shows on the file in the pull request.
+
 ## Run it locally
 
 Docket is the dotnet tool `Docket` on nuget.org. Install it as a local tool, so the version is recorded in the
