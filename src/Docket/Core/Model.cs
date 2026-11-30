@@ -16,24 +16,30 @@ public enum Severity
 public sealed record Diagnostic(string Code, Severity Severity, string Path, int Line, string Subject, string Message)
 {
     /// <summary>
-    /// One line of a baseline. The subject is trimmed and each control character in it is written as <c>\uXXXX</c>, so
-    /// every identity survives <see cref="Baseline.Render"/> and <see cref="Baseline.Parse"/>. A subject that needs
-    /// neither is unchanged.
+    /// One line of a baseline. A control character anywhere in the path or the subject, and whitespace at the end of the
+    /// line, are written as <c>\uXXXX</c>: <see cref="Baseline.Parse"/> splits lines and trims them, so either would keep
+    /// the entry from ever matching. An identity that needs no escape is unchanged.
     /// </summary>
-    public string Identity => $"{Code}::{Path}::{BaselineText(Subject)}";
+    public string Identity => $"{Code}::{Escape(Path, escapeTrailingWhitespace: false)}::{Escape(Subject, escapeTrailingWhitespace: true)}";
 
-    private static string BaselineText(string subject)
+    private static string Escape(string s, bool escapeTrailingWhitespace)
     {
-        var trimmed = subject.Trim();
-        if (!trimmed.Any(char.IsControl))
-            return trimmed;
-        var sb = new System.Text.StringBuilder(trimmed.Length + 8);
-        foreach (var c in trimmed)
+        var tail = s.Length;
+        if (escapeTrailingWhitespace)
         {
-            if (char.IsControl(c))
-                sb.Append("\\u").Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+            while (tail > 0 && char.IsWhiteSpace(s[tail - 1]))
+                tail--;
+        }
+
+        if (tail == s.Length && !s.Any(char.IsControl))
+            return s;
+        var sb = new System.Text.StringBuilder(s.Length + 8);
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (char.IsControl(s[i]) || i >= tail)
+                sb.Append("\\u").Append(((int)s[i]).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
             else
-                sb.Append(c);
+                sb.Append(s[i]);
         }
 
         return sb.ToString();

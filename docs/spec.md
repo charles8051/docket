@@ -243,8 +243,9 @@ write the baseline a check with that flag expects. A run of `#` lines directly a
 stays with the entry while the error remains and goes with it when the error is fixed. Comments before the first
 entry, set off from it by a blank line, describe the file and stay at the top. Any other comment is dropped.
 
-In an identity, the subject is trimmed and each control character in it is written as `\uXXXX`, so every identity can
-be written to the file and read back.
+In an identity, each control character in the path or the subject, and any whitespace at the end of the subject, is
+written as `\uXXXX`, so every identity can be written to the file and read back. An identity that needs no escape is
+unchanged.
 
 ## Design
 

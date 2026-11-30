@@ -44,6 +44,23 @@ public sealed class BaselineFidelityTests
         Finding("a\nb").Identity.Should().Be(@"DK003::a.md::a\u000Ab");
 
     [Fact]
+    public void Subjects_that_differ_only_in_surrounding_whitespace_keep_distinct_identities()
+    {
+        string[] ids = [Finding("x").Identity, Finding(" x").Identity, Finding("x ").Identity, Finding("x  ").Identity];
+        ids.Should().OnlyHaveUniqueItems();
+        Finding("x ").Identity.Should().Be("DK003::a.md::x" + (char)92 + "u0020");
+        Finding(" x").Identity.Should().Be("DK003::a.md:: x");
+    }
+
+    [Fact]
+    public void A_control_character_in_the_path_round_trips()
+    {
+        var id = new Diagnostic("DK020", Severity.Error, "docs/a\nb.md", 1, "x", "m").Identity;
+        id.Should().Be(@"DK020::docs/a\u000Ab.md::x");
+        Baseline.Parse(Baseline.Render([id])).Should().Equal(id);
+    }
+
+    [Fact]
     public void A_comment_above_an_entry_stays_with_it_and_goes_when_it_is_fixed()
     {
         var previous = Baseline.Render(["DK020::a.md::x", "DK020::b.md::y"])
