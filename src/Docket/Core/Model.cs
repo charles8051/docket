@@ -15,7 +15,29 @@ public enum Severity
 /// </summary>
 public sealed record Diagnostic(string Code, Severity Severity, string Path, int Line, string Subject, string Message)
 {
-    public string Identity => $"{Code}::{Path}::{Subject}";
+    /// <summary>
+    /// One line of a baseline. The subject is trimmed and each control character in it is written as <c>\uXXXX</c>, so
+    /// every identity survives <see cref="Baseline.Render"/> and <see cref="Baseline.Parse"/>. A subject that needs
+    /// neither is unchanged.
+    /// </summary>
+    public string Identity => $"{Code}::{Path}::{BaselineText(Subject)}";
+
+    private static string BaselineText(string subject)
+    {
+        var trimmed = subject.Trim();
+        if (!trimmed.Any(char.IsControl))
+            return trimmed;
+        var sb = new System.Text.StringBuilder(trimmed.Length + 8);
+        foreach (var c in trimmed)
+        {
+            if (char.IsControl(c))
+                sb.Append("\\u").Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+            else
+                sb.Append(c);
+        }
+
+        return sb.ToString();
+    }
 }
 
 public sealed record Frontmatter(

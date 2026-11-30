@@ -6,7 +6,7 @@ using Docket.Core;
 
 const string Usage = """
     docket check    [--repo <dir>] [--baseline <file>] [--since <rev>] [--require-frontmatter] [--graph <out.json>] [--errors-only] [--verbose]
-    docket baseline [--repo <dir>] [--baseline <file>]
+    docket baseline [--repo <dir>] [--baseline <file>] [--require-frontmatter]
     docket migrate  [--repo <dir>] [--write]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
@@ -60,7 +60,7 @@ for (var i = 1; i < args.Length; i++)
         case "--graph" when verb == "check" && i + 1 < args.Length:
             graphOut = args[++i];
             break;
-        case "--require-frontmatter" when verb == "check":
+        case "--require-frontmatter" when verb is "check" or "baseline":
             requireFrontmatter = true;
             break;
         case "--errors-only" when verb == "check":
@@ -143,7 +143,9 @@ switch (verb)
         }
 
         var errorsNow = Baseline.Errors(graph);
-        File.WriteAllText(Path.Combine(repo, baselinePath), Baseline.Render(errorsNow));
+        var baselineFile = Path.Combine(repo, baselinePath);
+        var previous = File.Exists(baselineFile) ? File.ReadAllText(baselineFile) : null;
+        File.WriteAllText(baselineFile, Baseline.Rewrite(previous, errorsNow));
         Console.WriteLine($"wrote {errorsNow.Count} errors to {baselinePath}");
         return 0;
     }
