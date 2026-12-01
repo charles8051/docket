@@ -40,6 +40,13 @@ public sealed class PropertyTests
     private static readonly Gen<string> Markdown =
         Gen.Select(MarkdownLine.Array[0, 20], Gen.OneOf("\n", "\r\n"), (lines, eol) => string.Join(eol, lines));
 
+    // A doc that usually has frontmatter, with ids drawn from a few, so docs often claim the same id.
+    private static readonly Gen<string> Doc = Gen.Select(
+        Gen.OneOf("", "id: a", "id: b", "id: c").Select(id => id.Length == 0 ? "" : $"---{Environment.NewLine}{id}{Environment.NewLine}type: adr{Environment.NewLine}---{Environment.NewLine}"),
+        Markdown,
+        (frontmatter, body) => frontmatter + body
+    );
+
     // Lines as an editor counts them: CRLF, LF and a lone CR each end one.
     private static int LineCount(string text) => text.Replace(CrLf, Lf, StringComparison.Ordinal).Split((char)10, (char)13).Length;
 
@@ -110,7 +117,8 @@ public sealed class PropertyTests
             var lines = Report.Classify(diagnostics, known);
             var errors = diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Identity).ToList();
             var verdict = Gate.Decide(errors, known);
-            return lines.Count(l => l.Diagnostic.Severity == Severity.Error && !l.Known) == verdict.New.Count
+            var markedNew = lines.Where(l => l.Diagnostic.Severity == Severity.Error && !l.Known).Select(l => l.Diagnostic.Identity);
+            return markedNew.Order(StringComparer.Ordinal).SequenceEqual(verdict.New.Order(StringComparer.Ordinal))
                 && lines.All(l => l.Diagnostic.Severity == Severity.Error || !l.Known);
         });
 
@@ -126,10 +134,11 @@ public sealed class PropertyTests
 
     [Fact]
     public void The_check_takes_any_set_of_docs_in_any_order() =>
-        Gen.Select(Markdown.Array[1, 5], Gen.Int).Sample((texts, seed) =>
+        Gen.Select(Doc.Array[1, 5], Gen.Int).Sample((texts, seed) =>
         {
             var files = texts.Select((t, i) => ($"docs/d{i}.md", t)).ToDictionary(f => f.Item1, f => f.t);
-            var shuffled = files.Keys.OrderBy(_ => new Random(seed).Next()).ToList();
+            var rng = new Random(seed);
+            var shuffled = files.Keys.OrderBy(_ => rng.Next()).ToList();
             var a = DocketRun.Check(files.Keys.ToList(), p => files[p], new CheckOptions());
             var b = DocketRun.Check(shuffled, p => files[p], new CheckOptions());
             // As JSON, because record equality compares the lists inside a node by reference.
