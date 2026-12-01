@@ -117,6 +117,14 @@ cannot write one CI rejects.
 
 `docket check --graph graph.json` also writes the whole graph (docs, decisions, edges and diagnostics) as JSON.
 
+`docket why src/Payments/` lists the decisions the files in a folder (or one file) cite, and for a superseded one, the
+decision that replaced it. Run it from the repository root, or pass `--repo`:
+
+```text
+src/Payments/Retry.cs:12: payments-adr/D1 "Decision 1: Retry twice" (docs/payments/adr.md, accepted)
+    superseded; now payments-adr/D3 "Decision 3: Jittered backoff"
+```
+
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
 ## Use it without CI
