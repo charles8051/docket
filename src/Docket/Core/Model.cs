@@ -87,6 +87,9 @@ public sealed record DocNode(string Id, string Path, string? Type, string? Statu
 /// </summary>
 public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "", bool Misplaced = false);
 
+/// <summary>A <c>[[ref]]</c> in a comment in a source file. <see cref="Target"/> resolves: one that does not is a diagnostic.</summary>
+public sealed record Citation(string Path, int Line, string Target);
+
 /// <summary>An edge. <see cref="Kind"/> is <c>link</c>, <c>ref</c>, or <c>relation:&lt;name&gt;</c>.</summary>
 public sealed record Edge(string From, string To, string Kind);
 
@@ -97,6 +100,9 @@ public sealed record DocGraph(
     IReadOnlyList<Diagnostic> Diagnostics
 )
 {
+    /// <summary>Every citation in code that resolves, ordered by path and line.</summary>
+    public IReadOnlyList<Citation> Citations { get; init; } = [];
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -105,16 +111,24 @@ public sealed record DocGraph(
 /// Paths that never need frontmatter: an entry ending in <c>/</c> is a folder prefix, anything else an exact path.
 /// Exempt docs are still parsed and their links still checked. Only DK001 is skipped.
 /// </param>
+/// <param name="Citations">
+/// Paths whose non-markdown files are read for citations, as <see cref="PathRule"/>s. Null or empty reads none.
+/// </param>
 /// <param name="TypeRules">Repo-specific types, tried in order before <see cref="TypeConvention"/>.</param>
 /// <param name="Types">The repo's document types and what each may hold. Null means <see cref="Schema.DefaultTypes"/>.</param>
 public sealed record CheckOptions(
     bool RequireFrontmatter = false,
     IReadOnlyList<string>? FrontmatterExempt = null,
     IReadOnlyList<TypeRule>? TypeRules = null,
-    IReadOnlyDictionary<string, TypeSpec>? Types = null
+    IReadOnlyDictionary<string, TypeSpec>? Types = null,
+    IReadOnlyList<string>? Citations = null
 )
 {
     public IReadOnlyDictionary<string, TypeSpec> EffectiveTypes => Types ?? Schema.DefaultTypes;
+
+    /// <summary>Whether <paramref name="path"/> is read for citations.</summary>
+    public bool IsCited(string path) =>
+        Citations is { } cited && !DocketRun.IsMarkdown(path) && cited.Any(c => PathRule.Matches(c, path));
 
     public bool IsExempt(string path) => FrontmatterExempt is { } exempt && exempt.Any(e => PathRule.Matches(e, path));
 

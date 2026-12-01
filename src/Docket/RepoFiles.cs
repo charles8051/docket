@@ -19,9 +19,12 @@ public static class RepoFiles
             .ToList();
     }
 
-    /// <summary>The markdown files at <paramref name="revision"/> and their text, read from git, not the working tree.</summary>
+    /// <summary>
+    /// The files at <paramref name="revision"/>, and the text of each one <paramref name="wanted"/> accepts, read from
+    /// git, not the working tree.
+    /// </summary>
     /// <exception cref="InvalidOperationException">git failed, or <paramref name="revision"/> does not name a commit.</exception>
-    public static (IReadOnlyList<string> Files, Func<string, string> Read) AtRevision(string repo, string revision)
+    public static (IReadOnlyList<string> Files, Func<string, string> Read) AtRevision(string repo, string revision, Func<string, bool> wanted)
     {
         // Paths are relative to the repo directory, as List returns them, but `rev:path` resolves from the
         // repository root. With --repo pointing at a subdirectory the two differ by this prefix.
@@ -35,8 +38,8 @@ public static class RepoFiles
             .Select(entry => entry[1][prefix.Length..])
             .ToList();
 
-        // One `git cat-file --batch` for every markdown file, rather than one `git show` process each.
-        var markdown = files.Where(DocketRun.IsMarkdown).ToList();
+        // One `git cat-file --batch` for every wanted file, rather than one `git show` process each.
+        var markdown = files.Where(wanted).ToList();
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
         var psi = Git(repo, ["cat-file", "--batch"]);
         psi.RedirectStandardInput = true;

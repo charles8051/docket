@@ -32,7 +32,7 @@ public sealed class RepoFilesTests : IDisposable
         Commit();
 
         RepoFiles.List(_repo).Should().Contain("docs/café.md");
-        var (files, read) = RepoFiles.AtRevision(_repo, "HEAD");
+        var (files, read) = RepoFiles.AtRevision(_repo, "HEAD", DocketRun.IsMarkdown);
         files.Should().Contain("docs/café.md");
         read("docs/café.md").Should().Be("# Café\n");
     }
@@ -46,7 +46,7 @@ public sealed class RepoFilesTests : IDisposable
         Git("update-index", "--add", "--cacheinfo", $"160000,{sha},vendor.md");
         Git("commit", "-q", "-m", "gitlink");
 
-        var (files, read) = RepoFiles.AtRevision(_repo, "HEAD");
+        var (files, read) = RepoFiles.AtRevision(_repo, "HEAD", DocketRun.IsMarkdown);
         files.Should().Equal("a.md");
         read("a.md").Should().Be("# A\n");
     }
@@ -60,7 +60,7 @@ public sealed class RepoFilesTests : IDisposable
 
         var docs = Path.Combine(_repo, "docs");
         RepoFiles.List(docs).Should().Equal("adr/x.md");
-        var (files, read) = RepoFiles.AtRevision(docs, "HEAD");
+        var (files, read) = RepoFiles.AtRevision(docs, "HEAD", DocketRun.IsMarkdown);
         files.Should().Equal("adr/x.md");
         read("adr/x.md").Should().Be("# X\n");
     }
@@ -72,12 +72,23 @@ public sealed class RepoFilesTests : IDisposable
         Write("bom.md", text);
         Commit();
 
-        var (_, read) = RepoFiles.AtRevision(_repo, "HEAD");
+        var (_, read) = RepoFiles.AtRevision(_repo, "HEAD", DocketRun.IsMarkdown);
         var fromGit = DocParser.Parse(new SourceDoc("bom.md", read("bom.md")));
         var fromDisk = DocParser.Parse(new SourceDoc("bom.md", File.ReadAllText(Path.Combine(_repo, "bom.md"))));
 
         fromGit.Frontmatter!.Id.Should().Be("bom");
         fromDisk.Frontmatter!.Id.Should().Be("bom");
+    }
+
+    [Fact]
+    public void A_wanted_source_file_is_read_at_a_revision()
+    {
+        Write("a.md", "# A\n");
+        Write("src/a.cs", "// [[a]]\n");
+        Commit();
+
+        var (_, read) = RepoFiles.AtRevision(_repo, "HEAD", p => p is "a.md" or "src/a.cs");
+        read("src/a.cs").Should().Be("// [[a]]\n");
     }
 
     private void Write(string path, string text)

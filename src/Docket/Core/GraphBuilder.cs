@@ -5,7 +5,13 @@ namespace Docket.Core;
 /// </summary>
 public static partial class GraphBuilder
 {
-    public static DocGraph Build(IReadOnlyList<ParsedDoc> docs, IReadOnlySet<string> knownFiles, CheckOptions options)
+    /// <param name="citations">Citations found in source files, in path and line order. None by default.</param>
+    public static DocGraph Build(
+        IReadOnlyList<ParsedDoc> docs,
+        IReadOnlySet<string> knownFiles,
+        CheckOptions options,
+        IReadOnlyList<Citation>? citations = null
+    )
     {
         var diagnostics = new List<Diagnostic>();
         foreach (var doc in docs)
@@ -96,6 +102,10 @@ public static partial class GraphBuilder
                 CheckLink(doc, link, knownFiles, directories, byPath, nodes, edges, diagnostics);
         }
 
+        // A citation is checked like a [[ref]] in prose: it names a doc or a decision that exists, and a superseded one
+        // is a warning that names the successor.
+        var resolved = (citations ?? []).Where(c => resolver.Check(c.Target, c.Path, c.Line, diagnostics, unknownDocCode: "DK010")).ToList();
+
         var ordered = diagnostics
             .OrderBy(d => d.Path, StringComparer.Ordinal)
             .ThenBy(d => d.Line)
@@ -107,7 +117,10 @@ public static partial class GraphBuilder
             decisions.OrderBy(d => d.Id, StringComparer.Ordinal).ToList(),
             edges,
             ordered
-        );
+        )
+        {
+            Citations = resolved,
+        };
     }
 
     private static Dictionary<ParsedDoc, DocNode> AssignIds(IReadOnlyList<ParsedDoc> docs, CheckOptions options, List<Diagnostic> diagnostics)

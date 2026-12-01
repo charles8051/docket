@@ -11,7 +11,8 @@ namespace Docket.Core;
 ///   "baseline": ".docket-baseline.txt",
 ///   "frontmatterExempt": [ { "path": ".claude/", "reason": "..." } ],
 ///   "typeRules": [ { "path": "handbook/", "type": "guide" } ],
-///   "types": { "adr": { "decisions": true }, "guide": {} }
+///   "types": { "adr": { "decisions": true }, "guide": {} },
+///   "citations": [ "src/", "tests/" ]
 /// }
 /// </code>
 /// </summary>
@@ -20,7 +21,8 @@ public sealed record DocketConfig(
     string? Baseline,
     IReadOnlyList<DocketConfig.Exemption> FrontmatterExempt,
     IReadOnlyList<TypeRule> TypeRules,
-    IReadOnlyDictionary<string, TypeSpec>? Types = null
+    IReadOnlyDictionary<string, TypeSpec>? Types = null,
+    IReadOnlyList<string>? Citations = null
 )
 {
     public const string FileName = ".docket.json";
@@ -31,11 +33,11 @@ public sealed record DocketConfig(
 
     /// <param name="forceRequireFrontmatter">The CLI flag. It can turn the requirement on, never off.</param>
     public CheckOptions ToOptions(bool forceRequireFrontmatter = false) =>
-        new(RequireFrontmatter || forceRequireFrontmatter, FrontmatterExempt.Select(e => e.Path).ToList(), TypeRules, Types);
+        new(RequireFrontmatter || forceRequireFrontmatter, FrontmatterExempt.Select(e => e.Path).ToList(), TypeRules, Types, Citations);
 
     /// <exception cref="FormatException">
     /// The JSON is malformed, an exemption has no path or no reason, a declared type name is not kebab-case, or a type
-    /// rule names a type the repo does not have.
+    /// rule names a type the repo does not have, or a citations path is blank.
     /// </exception>
     public static DocketConfig Parse(string json)
     {
@@ -84,8 +86,16 @@ public sealed record DocketConfig(
             rules.Add(new TypeRule(r.Path, r.Type));
         }
 
+        List<string>? citations = raw?.Citations is null ? null : [];
+        foreach (var c in raw?.Citations ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(c))
+                throw new FormatException($"{FileName}: every citations entry needs a path");
+            citations!.Add(c);
+        }
+
         var baseline = string.IsNullOrWhiteSpace(raw?.Baseline) ? null : raw!.Baseline;
-        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types);
+        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types, citations);
     }
 
     private sealed record Raw(
@@ -93,7 +103,8 @@ public sealed record DocketConfig(
         string? Baseline,
         List<RawExemption>? FrontmatterExempt,
         List<RawRule>? TypeRules,
-        Dictionary<string, RawType?>? Types
+        Dictionary<string, RawType?>? Types,
+        List<string?>? Citations
     );
 
     private sealed record RawType(bool? Decisions);
