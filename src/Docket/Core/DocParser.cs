@@ -33,6 +33,7 @@ public static partial class DocParser
         var decisions = Decisions(source.Path, headings, lines, CodeLines(document, text), diagnostics);
         var links = Links(document);
         var wikiRefs = WikiRefs(document, text);
+        UnclosedFences(source.Path, document, lines, diagnostics);
 
         return new ParsedDoc(source.Path, frontmatter, anchors, decisions, links, wikiRefs, diagnostics);
     }
@@ -316,6 +317,31 @@ public static partial class DocParser
         }
 
         return refs;
+    }
+
+    /// <summary>
+    /// A fence whose closing line carries text after it never closes, so the block runs to the end of the file and every
+    /// heading after it is gone. The only other symptom is a <c>DK021</c> on each link to one of those headings, in
+    /// whichever doc holds the link, so this points at the cause.
+    /// </summary>
+    private static void UnclosedFences(string path, MarkdownDocument document, string[] lines, List<Diagnostic> diagnostics)
+    {
+        var lastLine = Array.FindLastIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+        foreach (var fence in document.Descendants<FencedCodeBlock>())
+        {
+            if (fence.ClosingFencedCharCount > 0)
+                continue;
+
+            // A fence inside a list item or a block quote also ends, unclosed, where its container ends. Only one that
+            // reaches the last line of the file swallows the rest of it.
+            var end = fence.Lines.Count > 0 ? fence.Lines.Lines[fence.Lines.Count - 1].Line : fence.Line;
+            if (end < lastLine)
+                continue;
+
+            var opening = fence.Line < lines.Length ? lines[fence.Line].Trim() : "```";
+            diagnostics.Add(new Diagnostic("DK024", Severity.Warning, path, fence.Line + 1, opening,
+                $"the fenced code block opened by `{opening}` never closes, so it runs to the end of the file and hides every heading after it"));
+        }
     }
 
     private static Diagnostic Error(string code, string path, int line, string subject, string message) =>
