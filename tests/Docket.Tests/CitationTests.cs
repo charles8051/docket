@@ -36,6 +36,7 @@ public sealed class CitationTests
     [InlineData("<!-- [[pay-adr/D2]] -->")]
     [InlineData("/// <remarks>[[ pay-adr/D2 ]]</remarks>")]
     [InlineData(@"var url = ""https://example.test""; // [[pay-adr/D2]]")]
+    [InlineData("const c = '\"'; // [[pay-adr/D2]]")]
     public void A_ref_in_a_comment_is_a_citation(string line) => Targets(line).Should().Equal("pay-adr/D2");
 
     [Theory]
@@ -46,7 +47,7 @@ public sealed class CitationTests
     [InlineData("// [[a|b]]")]
     [InlineData(@"var url = ""https://example.test/[[missing]]"";")]
     [InlineData(@"color = ""#fff [[a]]""")]
-    [InlineData(@"s = ""a \"" // [[a]]""")]
+    [InlineData("const url = 'https://example.test/[[missing]]';")]    [InlineData(@"s = ""a \"" // [[a]]""")]
     public void Text_outside_a_comment_or_not_shaped_like_a_ref_is_not_a_citation(string line) => Targets(line).Should().BeEmpty();
 
     [Fact]

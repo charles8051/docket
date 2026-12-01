@@ -5,7 +5,7 @@ namespace Docket.Core;
 /// <summary>
 /// Finds <c>[[ref]]</c> citations in a source file. A citation is a <c>[[ref]]</c> in a comment: after the first comment
 /// marker on its line (<c>//</c>, <c>/*</c>, <c>#</c>, <c>--</c>, <c>&lt;!--</c>), or on a line that starts with
-/// <c>*</c>, as inside a block comment. A marker inside a double-quoted string does not count. Text in brackets that is
+/// <c>*</c>, as inside a block comment. A marker inside a single- or double-quoted string does not count. Text in brackets that is
 /// not shaped like a ref is not a citation. Pure.
 /// </summary>
 public static partial class Citations
@@ -44,21 +44,22 @@ public static partial class Citations
         if (trimmed.StartsWith('*'))
             return line.Length - trimmed.Length;
 
-        // A marker inside a double-quoted string, such as the `//` in "https://...", does not start a comment.
-        var quoted = false;
+        // A marker inside a quoted string, such as the `//` in "https://...", does not start a comment. A quote that never
+        // closes, such as a Rust lifetime, hides the rest of the line: a missed citation is safer than a false error.
+        char? quote = null;
         for (var i = 0; i < line.Length; i++)
         {
-            if (quoted)
+            if (quote is { } q)
             {
                 if (line[i] == '\\')
                     i++;
-                else if (line[i] == '"')
-                    quoted = false;
+                else if (line[i] == q)
+                    quote = null;
                 continue;
             }
 
-            if (line[i] == '"')
-                quoted = true;
+            if (line[i] is '"' or '\'')
+                quote = line[i];
             else if (Markers.Any(m => line.AsSpan(i).StartsWith(m, StringComparison.Ordinal)))
                 return i;
         }
