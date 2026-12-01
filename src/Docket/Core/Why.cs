@@ -17,6 +17,33 @@ public static class Why
         bool Dangling = false
     );
 
+    /// <param name="Outside">The first requested path that is outside the repository, or null.</param>
+    /// <param name="Empty">The indexes of requested paths that name no source file.</param>
+    /// <param name="Sources">The source files the paths name, in ordinal order.</param>
+    public sealed record Selection(string? Outside, IReadOnlyList<int> Empty, IReadOnlyList<string> Sources);
+
+    /// <summary>
+    /// The source files that <paramref name="wanted"/> names. Each path is repo-relative with <c>/</c> separators, as the
+    /// shell resolved it from what the user typed: <c>.</c> is the whole repository, a folder names every file under it,
+    /// and <c>..</c> or a rooted path is outside. Markdown files are docs, never sources. A path that names no source
+    /// file is reported, so a typo is not silently skipped.
+    /// </summary>
+    /// <param name="ignoresCase">The volume ignores case, so a path typed in another case still names the file.</param>
+    public static Selection Select(IReadOnlyList<string> wanted, IReadOnlyCollection<string> files, bool ignoresCase)
+    {
+        var outside = wanted.FirstOrDefault(w => w == ".." || w.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(w));
+        if (outside is not null)
+            return new Selection(outside, [], []);
+
+        var comparison = ignoresCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        bool Under(string file, string path) => path == "." || string.Equals(file, path, comparison) || file.StartsWith(path + "/", comparison);
+
+        var sources = files.Where(f => !DocketRun.IsMarkdown(f)).ToList();
+        var empty = Enumerable.Range(0, wanted.Count).Where(i => !sources.Any(f => Under(f, wanted[i]))).ToList();
+        var selected = sources.Where(f => wanted.Any(w => Under(f, w))).Order(StringComparer.Ordinal).ToList();
+        return new Selection(null, empty, selected);
+    }
+
     public static IReadOnlyList<Explanation> Explain(DocGraph graph, IEnumerable<Citation> citations)
     {
         var docs = graph.Docs.ToDictionary(d => d.Id, StringComparer.Ordinal);

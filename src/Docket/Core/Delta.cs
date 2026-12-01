@@ -30,6 +30,20 @@ public static class Delta
             Added.Count == 0 && Superseded.Count == 0 && Removed.Count == 0 && Retitled.Count == 0 && Relations.Count == 0 && Cited.Count == 0;
     }
 
+    /// <summary>
+    /// The source files in a change: new since the base, or with text that differs from it. CRLF is folded to LF before
+    /// comparing, as git stores text, so a CRLF checkout does not put every file in the change.
+    /// </summary>
+    /// <param name="now">The text of each cited file now.</param>
+    /// <param name="atBase">The text of each cited file at the base.</param>
+    public static IReadOnlySet<string> ChangedSources(IReadOnlyDictionary<string, string> now, IReadOnlyDictionary<string, string> atBase) =>
+        now
+            .Where(f => !atBase.TryGetValue(f.Key, out var was) || Lf(was) != Lf(f.Value))
+            .Select(f => f.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+    private static string Lf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
+
     /// <param name="changedSources">Source files whose text differs from the base, or that are new.</param>
     public static Report Compute(DocGraph before, DocGraph after, IReadOnlySet<string> changedSources)
     {
