@@ -20,8 +20,11 @@ public static partial class DocParser
 
     public static ParsedDoc Parse(SourceDoc source)
     {
-        // File.ReadAllText strips a BOM and decoding a git blob keeps it. Both sides must parse the same text.
-        var text = (source.Text.StartsWith('\uFEFF') ? source.Text[1..] : source.Text).Replace("\r\n", "\n", StringComparison.Ordinal);
+        // File.ReadAllText strips a BOM and decoding a git blob keeps it. Both sides must parse the same text. Markdig, like
+        // an editor, ends a line at a lone CR too, so every line number here must count it.
+        var text = (source.Text.StartsWith('\uFEFF') ? source.Text[1..] : source.Text)
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n');
         var diagnostics = new List<Diagnostic>();
         var frontmatter = ParseFrontmatter(source.Path, text, diagnostics);
 
