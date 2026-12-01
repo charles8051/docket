@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: charles8051/docket@v0.7.0 # or the tag's commit SHA
+      - uses: charles8051/docket@v0.8.0 # or the tag's commit SHA
 ```
 
 The action downloads the release build for the pinned version: a tag, or the commit a release tag points at. It needs
@@ -131,7 +131,7 @@ repository and everyone runs the same one:
 
 ```sh
 dotnet new tool-manifest          # once per repository
-dotnet tool install Docket --version 0.7.0
+dotnet tool install Docket --version 0.8.0
 dotnet docket check
 ```
 
