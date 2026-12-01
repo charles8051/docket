@@ -5,7 +5,8 @@ namespace Docket.Core;
 /// <summary>
 /// Finds <c>[[ref]]</c> citations in a source file. A citation is a <c>[[ref]]</c> in a comment: after the first comment
 /// marker on its line (<c>//</c>, <c>/*</c>, <c>#</c>, <c>--</c>, <c>&lt;!--</c>), or on a line that starts with
-/// <c>*</c>, as inside a block comment. A marker inside a single- or double-quoted string does not count. Text in brackets that is
+/// <c>*</c>, as inside a block comment. A marker inside a string quoted with <c>"</c>, <c>'</c> or a backtick does not
+/// count. Text in brackets that is
 /// not shaped like a ref is not a citation. Pure.
 /// </summary>
 public static partial class Citations
@@ -58,7 +59,7 @@ public static partial class Citations
                 continue;
             }
 
-            if (line[i] is '"' or '\'')
+            if (line[i] is '"' or '\'' or '`')
                 quote = line[i];
             else if (Markers.Any(m => line.AsSpan(i).StartsWith(m, StringComparison.Ordinal)))
                 return i;

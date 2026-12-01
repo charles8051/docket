@@ -123,8 +123,11 @@ A source file can cite the decision it follows with a reference in a comment:
 
 Only files under the paths in `citations` (see Configuration) are read, and never `.md` files, which are docs. A
 citation is a `[[ref]]` after the first comment marker on its line (`//`, `/*`, `#`, `--`, `<!--`), or on a line that
-starts with `*`, as inside a block comment. A marker inside a single- or double-quoted string does not count. Text in brackets that is not shaped like a reference is ignored, and so is a
-file that contains a NUL byte.
+starts with `*`, as inside a block comment. A marker inside a string quoted with `"`, `'` or a backtick does not
+count. Text in brackets that is not shaped like a reference is ignored, and so is a file that contains a NUL byte.
+
+The scanner reads one line at a time and knows no language's grammar. A string that spans lines, or text that only
+looks like a comment, can still produce a false citation. Keep such files out of `citations`.
 
 A citation is checked as a reference in prose is: `DK010` or `DK011` when it resolves to nothing, and `DK013` when it
 names a superseded decision. The diagnostic is reported on the source file. `--graph` lists every citation that

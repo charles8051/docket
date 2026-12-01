@@ -47,7 +47,8 @@ public sealed class CitationTests
     [InlineData("// [[a|b]]")]
     [InlineData(@"var url = ""https://example.test/[[missing]]"";")]
     [InlineData(@"color = ""#fff [[a]]""")]
-    [InlineData("const url = 'https://example.test/[[missing]]';")]    [InlineData(@"s = ""a \"" // [[a]]""")]
+    [InlineData("const url = 'https://example.test/[[missing]]';")]
+    [InlineData("const url = `https://example.test/[[missing]]`;")]    [InlineData(@"s = ""a \"" // [[a]]""")]
     public void Text_outside_a_comment_or_not_shaped_like_a_ref_is_not_a_citation(string line) => Targets(line).Should().BeEmpty();
 
     [Fact]
