@@ -46,6 +46,8 @@ public static class RepoFiles
         psi.StandardInputEncoding = Utf8;
         using (var process = Process.Start(psi) ?? throw new InvalidOperationException("git did not start"))
         {
+            // Nothing else reads stderr, and a full stderr pipe would stop git mid-batch.
+            var errors = process.StandardError.ReadToEndAsync();
             var input = process.StandardInput;
             input.NewLine = "\n";
             var writer = Task.Run(() =>
@@ -70,6 +72,8 @@ public static class RepoFiles
 
             writer.Wait();
             process.WaitForExit();
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException($"git cat-file --batch: {errors.Result.Trim()}");
         }
 
         return (files, path => texts[path]);
@@ -96,14 +100,15 @@ public static class RepoFiles
         StandardErrorEncoding = Utf8,
     };
 
-    private static string Run(string repo, string[] args)
+    internal static string Run(string repo, string[] args)
     {
         using var process = Process.Start(Git(repo, args)) ?? throw new InvalidOperationException("git did not start");
+        // Drain both pipes at once. Reading stdout to the end first deadlocks when git fills the stderr pipe meanwhile.
+        var error = process.StandardError.ReadToEndAsync();
         var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
         process.WaitForExit();
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"git {string.Join(' ', args)}: {error.Trim()}");
+            throw new InvalidOperationException($"git {string.Join(' ', args)}: {error.Result.Trim()}");
         return output;
     }
 
