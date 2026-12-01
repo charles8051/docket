@@ -30,6 +30,12 @@ public sealed class WhyTests
 
         ## Decision 6: Loop B
         Superseded-by: [[pay-adr/D5]]
+
+        ## Decision 7: Before a gap
+        Superseded-by: [[pay-adr/D8]]
+
+        ## Decision 8: Gap
+        Superseded-by: [[pay-adr/D99]]
         """;
 
     private const string Other = "---\nid: other\ntype: spec\n---\n# Other\n";
@@ -55,8 +61,24 @@ public sealed class WhyTests
         Explain("pay-adr/D4").Should().EndWith("\n    superseded; now other");
 
     [Fact]
-    public void A_supersession_cycle_stops_instead_of_looping() =>
-        Explain("pay-adr/D5").Should().EndWith("\n    superseded; now pay-adr/D6 \"Decision 6: Loop B\"");
+    public void A_supersession_cycle_stops_and_says_so() =>
+        Explain("pay-adr/D5").Should().EndWith("\n    superseded; the chain loops back to pay-adr/D5");
+
+    [Fact]
+    public void A_chain_that_ends_in_nothing_does_not_present_its_last_step_as_live() =>
+        Explain("pay-adr/D7").Should().EndWith("\n    superseded; the chain ends at pay-adr/D99, which names nothing");
+
+    [Fact]
+    public void Docs_that_claim_the_same_id_still_explain()
+    {
+        // The second doc to claim an id gets a unique provisional one (DK004), so the graph never repeats an id.
+        var docs = new Dictionary<string, string> { ["docs/a.md"] = Other, ["docs/b.md"] = Other };
+        var graph = DocketRun.Check(docs.Keys.ToList(), p => docs[p], new CheckOptions());
+
+        graph.Diagnostics.Should().Contain(d => d.Code == "DK004");
+        graph.Docs.Select(d => d.Id).Should().OnlyHaveUniqueItems();
+        Why.Render(Why.Explain(graph, [new Citation("x.cs", 1, "other")]).Single()).Should().Be("x.cs:1: other (docs/a.md)");
+    }
 
     [Fact]
     public void A_whole_doc_citation_has_no_title() =>

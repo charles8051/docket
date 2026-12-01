@@ -141,15 +141,16 @@ switch (verb)
             return 2;
         }
 
-        var sources = files
-            .Where(f => !DocketRun.IsMarkdown(f) && wanted.Any(w => w == "." || f == w || f.StartsWith(w + "/", StringComparison.Ordinal)))
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        if (sources.Count == 0)
+        // Every path must name at least one source file, so a typo is reported rather than silently skipped.
+        static bool Under(string file, string path) => path == "." || file == path || file.StartsWith(path + "/", StringComparison.Ordinal);
+        var empty = wanted.Select((w, i) => (w, i)).Where(p => !files.Any(f => !DocketRun.IsMarkdown(f) && Under(f, p.w))).ToList();
+        if (empty.Count > 0)
         {
-            Console.Error.WriteLine($"docket why: no source file at {string.Join(", ", whyPaths)}");
+            Console.Error.WriteLine($"docket why: no source file at {string.Join(", ", empty.Select(p => whyPaths[p.i]))}");
             return 2;
         }
+
+        var sources = files.Where(f => !DocketRun.IsMarkdown(f) && wanted.Any(w => Under(f, w))).Order(StringComparer.Ordinal).ToList();
 
         var explanations = Why.Explain(graph, sources.SelectMany(f => Citations.Scan(f, Read(f))));
         foreach (var e in explanations)
