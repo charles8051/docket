@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Docket.Core;
 
 /// <summary>
@@ -27,8 +29,58 @@ public static class Baseline
     public static IReadOnlyList<string> Errors(DocGraph graph) =>
         graph.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Identity).Order(StringComparer.Ordinal).ToList();
 
-    public static string Render(IEnumerable<string> identities) =>
-        Header + string.Concat(identities.Order(StringComparer.Ordinal).Select(i => i + "\n"));
+    public static string Render(IEnumerable<string> identities) => Rewrite(null, identities);
+
+    /// <summary>
+    /// The baseline for <paramref name="identities"/>, keeping the comments in <paramref name="previous"/> that still
+    /// mean something. A run of <c>#</c> lines directly above an entry explains that entry: it stays with the entry while
+    /// the error remains, and goes with it when the error is fixed. Comments before the first entry and separated from it
+    /// by a blank line describe the file, and stay at the top. Any other comment belonged to an entry that is gone.
+    /// </summary>
+    public static string Rewrite(string? previous, IEnumerable<string> identities)
+    {
+        var preamble = new List<string>();
+        var notes = new Dictionary<string, Queue<List<string>>>(StringComparer.Ordinal);
+        var pending = new List<string>();
+        var seenEntry = false;
+        foreach (var raw in (previous ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith('#'))
+            {
+                if (!HeaderLines.Contains(line))
+                    pending.Add(line);
+            }
+            else if (line.Length == 0)
+            {
+                if (!seenEntry)
+                    preamble.AddRange(pending);
+                pending = [];
+            }
+            else
+            {
+                seenEntry = true;
+                if (!notes.TryGetValue(line, out var queue))
+                    notes[line] = queue = new Queue<List<string>>();
+                queue.Enqueue(pending);
+                pending = [];
+            }
+        }
+
+        var sb = new StringBuilder(Header);
+        if (preamble.Count > 0)
+            sb.Append(string.Concat(preamble.Select(l => l + "\n"))).Append('\n');
+        foreach (var id in identities.Order(StringComparer.Ordinal))
+        {
+            if (notes.TryGetValue(id, out var queue) && queue.TryDequeue(out var note))
+                sb.Append(string.Concat(note.Select(l => l + "\n")));
+            sb.Append(id).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    private static readonly HashSet<string> HeaderLines = new(Header.Split('\n', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
 
     /// <summary>Multiset comparison, so one error becoming two is a change rather than a match.</summary>
     public static Comparison Compare(IEnumerable<string> found, IEnumerable<string> expected)

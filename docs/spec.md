@@ -238,7 +238,14 @@ how many entries are gone.
 A configured baseline file that does not exist is an empty baseline, so the gate fails closed rather than switching
 itself off.
 
-`docket baseline` rewrites the file from the current errors.
+`docket baseline` rewrites the file from the current errors. It takes `--require-frontmatter` as `check` does, so it can
+write the baseline a check with that flag expects. A run of `#` lines directly above an entry explains that entry: it
+stays with the entry while the error remains and goes with it when the error is fixed. Comments before the first
+entry, set off from it by a blank line, describe the file and stay at the top. Any other comment is dropped.
+
+In an identity, each control character in the path or the subject, and any whitespace at the end of the subject, is
+written as `\uXXXX`, so every identity can be written to the file and read back. An identity that needs no escape is
+unchanged.
 
 ## Design
 

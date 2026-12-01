@@ -15,7 +15,35 @@ public enum Severity
 /// </summary>
 public sealed record Diagnostic(string Code, Severity Severity, string Path, int Line, string Subject, string Message)
 {
-    public string Identity => $"{Code}::{Path}::{Subject}";
+    /// <summary>
+    /// One line of a baseline. A control character anywhere in the path or the subject, and whitespace at the end of the
+    /// line, are written as <c>\uXXXX</c>: <see cref="Baseline.Parse"/> splits lines and trims them, so either would keep
+    /// the entry from ever matching. An identity that needs no escape is unchanged.
+    /// </summary>
+    public string Identity => $"{Code}::{Escape(Path, escapeTrailingWhitespace: false)}::{Escape(Subject, escapeTrailingWhitespace: true)}";
+
+    private static string Escape(string s, bool escapeTrailingWhitespace)
+    {
+        var tail = s.Length;
+        if (escapeTrailingWhitespace)
+        {
+            while (tail > 0 && char.IsWhiteSpace(s[tail - 1]))
+                tail--;
+        }
+
+        if (tail == s.Length && !s.Any(char.IsControl))
+            return s;
+        var sb = new System.Text.StringBuilder(s.Length + 8);
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (char.IsControl(s[i]) || i >= tail)
+                sb.Append("\\u").Append(((int)s[i]).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+            else
+                sb.Append(s[i]);
+        }
+
+        return sb.ToString();
+    }
 }
 
 public sealed record Frontmatter(
