@@ -150,6 +150,29 @@ src/Payments/Retry.cs:12: payments-adr/D1 "Decision 1: Retry twice" (docs/paymen
     superseded; now payments-adr/D3 "Decision 3: Jittered backoff"
 ```
 
+`docket delta --since <rev>` prints, as Markdown, what a change did to the repository's reasoning: decisions added,
+superseded, removed or retitled, relations changed, and the code in the change that cites a decision. A superseded
+decision lists the code that still cites it, anywhere in the repository. When there is nothing to report it prints
+nothing to stdout and exits 0, so a workflow can post the output as a pull-request comment only when there is one:
+
+```yaml
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - run: dotnet tool restore
+      - run: dotnet docket delta --since HEAD^1 > delta.md
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -s delta.md ]; then
+            gh pr comment ${{ github.event.number }} --body-file delta.md --edit-last --create-if-none
+          fi
+```
+
+On a pull request the checkout is the merge commit, so `HEAD^1` is the commit the change lands on. The report's
+first line is `<!-- docket:delta -->`, for a workflow that finds its earlier comment some other way.
+
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
 ## Use it without CI
