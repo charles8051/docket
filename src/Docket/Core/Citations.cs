@@ -5,7 +5,8 @@ namespace Docket.Core;
 /// <summary>
 /// Finds <c>[[ref]]</c> citations in a source file. A citation is a <c>[[ref]]</c> in a comment: after the first comment
 /// marker on its line (<c>//</c>, <c>/*</c>, <c>#</c>, <c>--</c>, <c>&lt;!--</c>), or on a line that starts with
-/// <c>*</c>, as inside a block comment. Text in brackets that is not shaped like a ref is not a citation. Pure.
+/// <c>*</c>, as inside a block comment. A marker inside a double-quoted string does not count. Text in brackets that is
+/// not shaped like a ref is not a citation. Pure.
 /// </summary>
 public static partial class Citations
 {
@@ -43,15 +44,26 @@ public static partial class Citations
         if (trimmed.StartsWith('*'))
             return line.Length - trimmed.Length;
 
-        var start = -1;
-        foreach (var marker in Markers)
+        // A marker inside a double-quoted string, such as the `//` in "https://...", does not start a comment.
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
         {
-            var at = line.IndexOf(marker, StringComparison.Ordinal);
-            if (at >= 0 && (start < 0 || at < start))
-                start = at;
+            if (quoted)
+            {
+                if (line[i] == '\\')
+                    i++;
+                else if (line[i] == '"')
+                    quoted = false;
+                continue;
+            }
+
+            if (line[i] == '"')
+                quoted = true;
+            else if (Markers.Any(m => line.AsSpan(i).StartsWith(m, StringComparison.Ordinal)))
+                return i;
         }
 
-        return start;
+        return -1;
     }
 
     [GeneratedRegex(@"\[\[([^\[\]\r\n]+)\]\]", RegexOptions.CultureInvariant)]
