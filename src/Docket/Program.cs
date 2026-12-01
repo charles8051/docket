@@ -147,14 +147,7 @@ try
     {
         case "delta":
         {
-            // A source file is in the change when it is new or its text differs from the base. Line endings are compared
-            // as git stores them, so a CRLF checkout does not put every file in the change.
-            static string Lf(string text) => text.Replace("\r\n", "\n");
-            var atBase = baseFiles.ToHashSet(StringComparer.Ordinal);
-            var changed = files
-                .Where(options.IsCited)
-                .Where(f => !atBase.Contains(f) || Lf(readBase(f)) != Lf(Read(f)))
-                .ToHashSet(StringComparer.Ordinal);
+            var changed = Delta.ChangedSources(files, baseFiles, options.IsCited, Read, readBase);
             var text = Delta.Render(Delta.Compute(before!, graph, changed), since!);
             if (text.Length == 0)
                 Console.Error.WriteLine($"docket delta: no decision changes since {since}");
@@ -193,27 +186,24 @@ try
 
             // A path is relative to the current directory, as a shell user types it. A folder means every file in it.
             var wanted = whyPaths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
-            var outside = wanted.FirstOrDefault(w => w == ".." || w.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(w));
-            if (outside is not null)
+
+            // Whether the volume ignores case is asked of the volume, not the OS.
+            var root = Path.GetFullPath(repo).TrimEnd(Path.DirectorySeparatorChar);
+            var ignoresCase = root.ToUpperInvariant() != root.ToLowerInvariant() && Directory.Exists(root.ToUpperInvariant()) && Directory.Exists(root.ToLowerInvariant());
+            var selection = Why.Select(wanted, files, ignoresCase);
+            if (selection.Outside is { } outside)
             {
                 Console.Error.WriteLine($"docket why: `{outside}` is outside the repository");
                 return 2;
             }
 
-            // Every path must name at least one source file, so a typo is reported rather than silently skipped.
-            // On a volume that ignores case, a path typed in another case still names the file. Ask the volume, not the OS.
-            var root = Path.GetFullPath(repo).TrimEnd(Path.DirectorySeparatorChar);
-            var ignoresCase = root.ToUpperInvariant() != root.ToLowerInvariant() && Directory.Exists(root.ToUpperInvariant()) && Directory.Exists(root.ToLowerInvariant());
-            var pathCase = ignoresCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            bool Under(string file, string path) => path == "." || string.Equals(file, path, pathCase) || file.StartsWith(path + "/", pathCase);
-            var empty = wanted.Select((w, i) => (w, i)).Where(p => !files.Any(f => !DocketRun.IsMarkdown(f) && Under(f, p.w))).ToList();
-            if (empty.Count > 0)
+            if (selection.Empty.Count > 0)
             {
-                Console.Error.WriteLine($"docket why: no source file at {string.Join(", ", empty.Select(p => whyPaths[p.i]))}");
+                Console.Error.WriteLine($"docket why: no source file at {string.Join(", ", selection.Empty.Select(i => whyPaths[i]))}");
                 return 2;
             }
 
-            var sources = files.Where(f => !DocketRun.IsMarkdown(f) && wanted.Any(w => Under(f, w))).Order(StringComparer.Ordinal).ToList();
+            var sources = selection.Sources;
 
             var explanations = Why.Explain(graph, sources.SelectMany(f => Citations.Scan(f, Read(f))));
             foreach (var e in explanations)
