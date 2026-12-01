@@ -153,25 +153,42 @@ src/Payments/Retry.cs:12: payments-adr/D1 "Decision 1: Retry twice" (docs/paymen
 `docket delta --since <rev>` prints, as Markdown, what a change did to the repository's reasoning: decisions added,
 superseded, removed or retitled, relations changed, and the code in the change that cites a decision. A superseded
 decision lists the code that still cites it, anywhere in the repository. When there is nothing to report it prints
-nothing to stdout and exits 0, so a workflow can post the output as a pull-request comment only when there is one:
+nothing to stdout and exits 0. The report's first line is `<!-- docket:delta -->`, so a workflow can find the comment
+it posted before and update it in place:
 
 ```yaml
+  delta:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 2
       - run: dotnet tool restore
       - run: dotnet docket delta --since HEAD^1 > delta.md
-      - if: github.event_name == 'pull_request'
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.number }}/comments
         run: |
-          if [ -s delta.md ]; then
-            gh pr comment ${{ github.event.number }} --body-file delta.md --edit-last --create-if-none
+          id="$(gh api "$COMMENTS" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- docket:delta -->"))) | .id' \
+            | head -n 1)"
+          if [ ! -s delta.md ]; then
+            [ -z "$id" ] && exit 0
+            printf '<!-- docket:delta -->\nNo decision changes.\n' > delta.md
+          fi
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -F body=@delta.md
+          else
+            gh api "$COMMENTS" -F body=@delta.md
           fi
 ```
 
-On a pull request the checkout is the merge commit, so `HEAD^1` is the commit the change lands on. The report's
-first line is `<!-- docket:delta -->`, for a workflow that finds its earlier comment some other way.
+On a pull request the checkout is the merge commit, so `HEAD^1` is the commit the change lands on. A pull request
+whose report becomes empty keeps its comment, rewritten to say so.
 
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 

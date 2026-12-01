@@ -129,10 +129,10 @@ public sealed class DeltaTests
     public void Markdown_in_a_title_and_backticks_in_a_path_are_escaped()
     {
         var before = new Dictionary<string, string> { ["docs/pay.md"] = Adr("## Decision 1: Retry\n") };
-        var after = new Dictionary<string, string> { ["docs/pay.md"] = Adr("## Decision 1: Retry\n\n## Decision 2: Use a [link] | pipe\n"), ["src/x`y.cs"] = "// [[pay-adr/D2]]\n" };
+        var after = new Dictionary<string, string> { ["docs/pay.md"] = Adr("## Decision 1: Retry\n\n## Decision 2: Use a [link] | pipe ~~x~~ R&D\n"), ["src/x`y.cs"] = "// [[pay-adr/D2]]\n" };
 
         var text = Run(before, after, "src/x`y.cs");
-        text.Should().Contain("\"Decision 2: Use a \\[link\\] \\| pipe\"");
+        text.Should().Contain("\"Decision 2: Use a \\[link\\] \\| pipe \\~\\~x\\~\\~ R\\&D\"");
         text.Should().Contain("``` src/x`y.cs:1 ```".Replace("```", "``"));
     }
 }

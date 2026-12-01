@@ -172,7 +172,7 @@ public static class Delta
         var sb = new StringBuilder(text.Length);
         foreach (var ch in text)
         {
-            if (ch is '\\' or '`' or '*' or '_' or '[' or ']' or '<' or '>' or '|' or '#')
+            if (ch is '\\' or '`' or '*' or '_' or '[' or ']' or '<' or '>' or '|' or '#' or '~' or '&')
                 sb.Append('\\');
             sb.Append(ch);
         }
