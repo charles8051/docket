@@ -10,6 +10,7 @@ const string Usage = """
     docket migrate  [--repo <dir>] [--write]
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
+    docket uncited  [--repo <dir>] [--status <status>]...
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -18,6 +19,7 @@ const string Usage = """
       why       list the decisions a file, or every file in a folder, cites, and what replaced each superseded one
       delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
                 decision; prints nothing when there is nothing to report
+      uncited   list the live decisions no code cites; needs `citations` in .docket.json
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -28,13 +30,14 @@ const string Usage = """
       --errors-only          print errors, not warnings
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
+      --status               only decisions in docs with this status (repeatable; case is ignored)
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
-if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta"))
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -50,6 +53,7 @@ var errorsOnly = false;
 var verbose = false;
 var write = false;
 var whyPaths = new List<string>();
+var statuses = new List<string>();
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -77,6 +81,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--write" when verb == "migrate":
             write = true;
+            break;
+        case "--status" when verb == "uncited" && i + 1 < args.Length:
+            statuses.Add(args[++i]);
             break;
         case var path when verb == "why" && !path.StartsWith('-'):
             whyPaths.Add(path);
@@ -153,6 +160,24 @@ try
                 Console.Error.WriteLine($"docket delta: no decision changes since {since}");
             else
                 Console.Write(text);
+            return 0;
+        }
+
+        case "uncited":
+        {
+            // Without citations every decision reads as uncited, which says nothing.
+            if (options.Citations is not { Count: > 0 })
+            {
+                Console.Error.WriteLine("docket uncited: no code is read for citations; set `citations` in .docket.json");
+                return 2;
+            }
+
+            var uncited = Coverage.Uncited(graph, statuses);
+            foreach (var (doc, decision) in uncited)
+                Console.WriteLine(Coverage.Render(doc, decision));
+            var live = Coverage.Live(graph, statuses).Count;
+            var scope = statuses.Count == 0 ? "" : $" in docs with status {string.Join(" or ", statuses)}";
+            Console.WriteLine($"{uncited.Count} of {live} live decisions{scope} have no citation");
             return 0;
         }
 
