@@ -65,6 +65,15 @@ public sealed class RepoFilesTests : IDisposable
         read("adr/x.md").Should().Be("# X\n");
     }
 
+    // A deadlock can only show as a hang, so this one test has a timeout. It bounds the failure; a pass does not wait on it.
+    [Fact(Timeout = 120_000)]
+    public async Task A_git_command_that_fills_stderr_does_not_hang()
+    {
+        // An alias runs a shell command through git: a megabyte on stderr, far more than a pipe buffer, and no stdout.
+        var run = Task.Run(() => RepoFiles.Run(_repo, ["-c", "alias.spew=!yes x | head -c 1000000 >&2", "spew"]));
+        (await run).Should().BeEmpty();
+    }
+
     [Fact]
     public void A_bom_reads_the_same_from_the_working_tree_and_a_revision()
     {
