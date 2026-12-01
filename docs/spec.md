@@ -113,6 +113,24 @@ link text instead, which survives edits. Evidence that is meant to be frozen at 
 incident write-up, uses a commit permalink (`https://github.com/<owner>/<repo>/blob/<sha>/Foo.cs#L54`), which is an
 absolute URL and is not checked.
 
+### Citations in code
+
+A source file can cite the decision it follows with a reference in a comment:
+
+```csharp
+// Retries back off exponentially. [[payments-adr/D3]]
+```
+
+Only files under the paths in `citations` (see Configuration) are read, and never markdown files, which are docs. A
+citation is a `[[ref]]` after the first comment marker on its line (`//`, `/*`, `#`, `--`, `<!--`), or on a line that
+starts with `*`, as inside a block comment. Text in brackets that is not shaped like a reference is ignored, and so is a
+file that contains a NUL byte.
+
+A citation is checked as a reference in prose is: `DK010` or `DK011` when it resolves to nothing, and `DK013` when it
+names a superseded decision. The diagnostic is reported on the source file. `--graph` lists every citation that
+resolves, with its path and line. A citation records which decision the code means to follow. It does not show that
+the code does so.
+
 References and links inside code spans and fenced code blocks are not references. Absolute URLs are not checked. A
 leading `/` in a link is relative to the repository root, as on GitHub.
 
@@ -199,6 +217,7 @@ Consumers pin a release, so an upgrade should not turn a green repository red:
 | `frontmatterExempt` | `{ "path", "reason" }` entries. These docs need no frontmatter. They are still parsed and their links still checked. |
 | `typeRules` | `{ "path", "type" }` entries, tried in order before the default type convention. Each type must be one the repo has |
 | `types` | The repo's document types, as `{ "name": { "decisions": true } }`. Declaring them replaces the default list. `decisions` defaults to `false` |
+| `citations` | Paths whose source files are read for citations of decisions (see Citations in code). Without it, none are |
 
 A `path` ending in `/` is a folder prefix. Anything else is an exact path.
 
@@ -251,11 +270,11 @@ unchanged.
 
 The core is a pure function from documents and the repository's file list to a graph and diagnostics: no IO, no
 clock. Markdig parses markdown and YamlDotNet parses frontmatter. The shell lists files with `git ls-files` (tracked,
-plus untracked files that are not ignored), reads them, calls the core, prints the result and sets the exit code.
+plus untracked files that are not ignored), reads the markdown and the cited source files, calls the core, prints the
+result and sets the exit code.
 
 ## Not yet
 
-- Checking decision citations in source code (`[[search-adr/D3]]` in a comment).
 - Generated views: an index, backlinks and an HTML wiki built from the graph.
 - Images, PDFs and other binary files as graph nodes. Today they are only checked as link targets.
 - References across repositories.

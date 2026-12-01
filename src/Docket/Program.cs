@@ -101,7 +101,7 @@ if (since is not null)
 {
     try
     {
-        var (baseFiles, readBase) = RepoFiles.AtRevision(repo, since);
+        var (baseFiles, readBase) = RepoFiles.AtRevision(repo, since, path => DocketRun.IsMarkdown(path) || options.IsCited(path));
         var before = DocketRun.Check(baseFiles, readBase, options);
         errorsAtBase = Baseline.Errors(before);
         var permanence = Permanence.Check(before, graph, since);
@@ -188,7 +188,8 @@ if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
 var errors = graph.Diagnostics.Count(d => d.Severity == Severity.Error);
 var warnings = graph.Diagnostics.Count - errors;
 Console.WriteLine();
-Console.WriteLine($"{graph.Docs.Count} docs, {graph.Decisions.Count} decisions, {graph.Edges.Count} edges: {errors} errors, {warnings} warnings");
+var cited = graph.Citations.Count > 0 ? $", {graph.Citations.Count} citations" : "";
+Console.WriteLine($"{graph.Docs.Count} docs, {graph.Decisions.Count} decisions, {graph.Edges.Count} edges{cited}: {errors} errors, {warnings} warnings");
 foreach (var group in graph.Diagnostics.GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
     Console.WriteLine($"  {group.Key}: {group.Count()}");
 if (hidden > 0)
