@@ -147,7 +147,9 @@ try
     {
         case "delta":
         {
-            var changed = Delta.ChangedSources(files, baseFiles, options.IsCited, Read, readBase);
+            var now = files.Where(options.IsCited).ToDictionary(f => f, Read, StringComparer.Ordinal);
+            var atBase = baseFiles.Where(options.IsCited).ToDictionary(f => f, readBase, StringComparer.Ordinal);
+            var changed = Delta.ChangedSources(now, atBase);
             var text = Delta.Render(Delta.Compute(before!, graph, changed), since!);
             if (text.Length == 0)
                 Console.Error.WriteLine($"docket delta: no decision changes since {since}");

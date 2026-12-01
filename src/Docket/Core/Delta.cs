@@ -31,28 +31,18 @@ public static class Delta
     }
 
     /// <summary>
-    /// The cited source files in a change: new since the base, or with text that differs from it. CRLF is folded to LF
-    /// before comparing, as git stores text, so a CRLF checkout does not put every file in the change.
+    /// The source files in a change: new since the base, or with text that differs from it. CRLF is folded to LF before
+    /// comparing, as git stores text, so a CRLF checkout does not put every file in the change.
     /// </summary>
-    /// <param name="files">The files now.</param>
-    /// <param name="baseFiles">The files at the base.</param>
-    /// <param name="cited">Whether a file is read for citations.</param>
-    public static IReadOnlySet<string> ChangedSources(
-        IEnumerable<string> files,
-        IEnumerable<string> baseFiles,
-        Func<string, bool> cited,
-        Func<string, string> readNow,
-        Func<string, string> readBase
-    )
-    {
-        var atBase = baseFiles.ToHashSet(StringComparer.Ordinal);
-        return files
-            .Where(cited)
-            .Where(f => !atBase.Contains(f) || Lf(readBase(f)) != Lf(readNow(f)))
+    /// <param name="now">The text of each cited file now.</param>
+    /// <param name="atBase">The text of each cited file at the base.</param>
+    public static IReadOnlySet<string> ChangedSources(IReadOnlyDictionary<string, string> now, IReadOnlyDictionary<string, string> atBase) =>
+        now
+            .Where(f => !atBase.TryGetValue(f.Key, out var was) || Lf(was) != Lf(f.Value))
+            .Select(f => f.Key)
             .ToHashSet(StringComparer.Ordinal);
 
-        static string Lf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
-    }
+    private static string Lf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     /// <param name="changedSources">Source files whose text differs from the base, or that are new.</param>
     public static Report Compute(DocGraph before, DocGraph after, IReadOnlySet<string> changedSources)

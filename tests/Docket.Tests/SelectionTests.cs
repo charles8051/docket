@@ -57,7 +57,6 @@ public sealed class SelectionTests
         ["src/crlf.cs"] = "a\nb\n",
         ["src/edited.cs"] = "a\n",
         ["src/gone.cs"] = "a\n",
-        ["vendor/edited.cs"] = "a\n",
     };
 
     private static readonly Dictionary<string, string> Now = new()
@@ -66,12 +65,9 @@ public sealed class SelectionTests
         ["src/crlf.cs"] = "a\r\nb\r\n",
         ["src/edited.cs"] = "a\nb\n",
         ["src/new.cs"] = "a\n",
-        ["vendor/edited.cs"] = "b\n",
     };
 
     [Fact]
-    public void A_cited_file_is_changed_when_new_or_edited_but_not_when_only_its_line_endings_differ() =>
-        Delta.ChangedSources(Now.Keys, Base.Keys, p => p.StartsWith("src/", StringComparison.Ordinal), p => Now[p], p => Base[p])
-            .Order(StringComparer.Ordinal)
-            .Should().Equal("src/edited.cs", "src/new.cs");
+    public void A_file_is_changed_when_new_or_edited_but_not_when_only_its_line_endings_differ() =>
+        Delta.ChangedSources(Now, Base).Order(StringComparer.Ordinal).Should().Equal("src/edited.cs", "src/new.cs");
 }
