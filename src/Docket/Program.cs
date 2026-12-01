@@ -146,7 +146,9 @@ try
             }
 
             // Every path must name at least one source file, so a typo is reported rather than silently skipped.
-            static bool Under(string file, string path) => path == "." || file == path || file.StartsWith(path + "/", StringComparison.Ordinal);
+            // Windows and macOS file systems ignore case, so a path typed in another case still names the file.
+            var pathCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            bool Under(string file, string path) => path == "." || string.Equals(file, path, pathCase) || file.StartsWith(path + "/", pathCase);
             var empty = wanted.Select((w, i) => (w, i)).Where(p => !files.Any(f => !DocketRun.IsMarkdown(f) && Under(f, p.w))).ToList();
             if (empty.Count > 0)
             {
