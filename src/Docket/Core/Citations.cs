@@ -20,7 +20,8 @@ public static partial class Citations
             return [];
 
         var citations = new List<Citation>();
-        var lines = text.Split('\n');
+        // A lone CR ends a line too, as in an editor, or a comment would run on into the code after it.
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r');
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
