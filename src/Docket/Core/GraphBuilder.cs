@@ -112,9 +112,15 @@ public static partial class GraphBuilder
             .ThenBy(d => d.Code, StringComparer.Ordinal)
             .ToList();
 
+        // Each node lists the citations that name it exactly, in the order they were found, so a reader of the graph can
+        // go from a decision to its code.
+        var citedBy = resolved
+            .GroupBy(c => c.Target, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<Citation>)g.ToList(), StringComparer.Ordinal);
+
         return new DocGraph(
-            nodes.Values.OrderBy(n => n.Id, StringComparer.Ordinal).ToList(),
-            decisions.OrderBy(d => d.Id, StringComparer.Ordinal).ToList(),
+            nodes.Values.OrderBy(n => n.Id, StringComparer.Ordinal).Select(n => citedBy.TryGetValue(n.Id, out var c) ? n with { CitedBy = c } : n).ToList(),
+            decisions.OrderBy(d => d.Id, StringComparer.Ordinal).Select(d => citedBy.TryGetValue(d.Id, out var c) ? d with { CitedBy = c } : d).ToList(),
             edges,
             ordered
         )

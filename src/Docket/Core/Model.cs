@@ -79,13 +79,21 @@ public sealed record ParsedDoc(
 );
 
 /// <summary>A document in the graph. <see cref="Provisional"/> is true when the id was derived from the path.</summary>
-public sealed record DocNode(string Id, string Path, string? Type, string? Status, bool Provisional, IReadOnlyList<int> Issues);
+public sealed record DocNode(string Id, string Path, string? Type, string? Status, bool Provisional, IReadOnlyList<int> Issues)
+{
+    /// <summary>The citations in code that name this whole doc, in <see cref="DocGraph.Citations"/> order.</summary>
+    public IReadOnlyList<Citation> CitedBy { get; init; } = [];
+}
 
 /// <summary>
 /// A decision in the graph. <see cref="Misplaced"/> is true when its doc's type may not hold decisions (DK031): it has an
 /// id so references resolve, but it is not permanent.
 /// </summary>
-public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "", bool Misplaced = false);
+public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "", bool Misplaced = false)
+{
+    /// <summary>The citations in code that name this decision, in <see cref="DocGraph.Citations"/> order. A citation of its doc is not one.</summary>
+    public IReadOnlyList<Citation> CitedBy { get; init; } = [];
+}
 
 /// <summary>A <c>[[ref]]</c> in a comment in a source file. <see cref="Target"/> resolves: one that does not is a diagnostic.</summary>
 public sealed record Citation(string Path, int Line, string Target);

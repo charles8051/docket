@@ -190,6 +190,10 @@ it posted before and update it in place:
 On a pull request the checkout is the merge commit, so `HEAD^1` is the commit the change lands on. A pull request
 whose report becomes empty keeps its comment, rewritten to say so.
 
+`docket uncited` lists the live decisions that no code cites, and `--status accepted` narrows it to docs with that
+`status`. Many decisions shape process rather than code, so an uncited decision is not an error. It needs `citations`
+in `.docket.json`. In `--graph` output, each doc and decision lists the citations that name it under `citedBy`.
+
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
 ## Use it without CI

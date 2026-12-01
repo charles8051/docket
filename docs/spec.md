@@ -139,6 +139,12 @@ title, its doc and the doc's `status`, and for a superseded decision the live en
 reads the named files whether or not `citations` covers them, and exits 0 unless a path is outside the repository or
 holds no source file.
 
+In `--graph` output each doc and decision has `citedBy`: the citations that name it exactly. A citation of a doc is
+not a citation of its decisions. `docket uncited` lists the live decisions with no citation, live meaning not
+superseded and in a doc whose type may hold decisions. Each `--status` limits it to docs whose `status` matches,
+ignoring case. It exits 0, or 2 when `citations` is not set, since then nothing could be cited. An uncited decision
+is not a diagnostic: many decisions shape process or structure, and nothing in code names them.
+
 References and links inside code spans and fenced code blocks are not references. Absolute URLs are not checked. A
 leading `/` in a link is relative to the repository root, as on GitHub.
 
