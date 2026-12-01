@@ -5,7 +5,7 @@ using Docket.Core;
 // The imperative shell: argument parsing, git ls-files, file reads and writes, output, exit code. Every rule is in Core/.
 
 const string Usage = """
-    docket check    [--repo <dir>] [--baseline <file>] [--since <rev>] [--require-frontmatter] [--graph <out.json>] [--errors-only]
+    docket check    [--repo <dir>] [--baseline <file>] [--since <rev>] [--require-frontmatter] [--graph <out.json>] [--errors-only] [--verbose]
     docket baseline [--repo <dir>] [--baseline <file>]
     docket migrate  [--repo <dir>] [--write]
 
@@ -21,9 +21,11 @@ const string Usage = """
       --require-frontmatter  a doc without frontmatter is an error, as if .docket.json said so
       --graph                also write the graph as JSON to this path
       --errors-only          print errors, not warnings
+      --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
 
     Settings live in .docket.json at the repository root.
+    Under GitHub Actions, each new error is also written as an ::error annotation.
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
@@ -40,6 +42,7 @@ string? baselineArg = null;
 string? since = null;
 var requireFrontmatter = false;
 var errorsOnly = false;
+var verbose = false;
 var write = false;
 for (var i = 1; i < args.Length; i++)
 {
@@ -62,6 +65,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--errors-only" when verb == "check":
             errorsOnly = true;
+            break;
+        case "--verbose" when verb == "check":
+            verbose = true;
             break;
         case "--write" when verb == "migrate":
             write = true;
@@ -143,24 +149,6 @@ switch (verb)
     }
 }
 
-foreach (var d in graph.Diagnostics.Where(d => !errorsOnly || d.Severity == Severity.Error))
-    Console.WriteLine($"{d.Path}:{d.Line}: {(d.Severity == Severity.Error ? "error" : "warning")} {d.Code}: {d.Message}");
-
-var errors = graph.Diagnostics.Count(d => d.Severity == Severity.Error);
-var warnings = graph.Diagnostics.Count - errors;
-Console.WriteLine();
-Console.WriteLine($"{graph.Docs.Count} docs, {graph.Decisions.Count} decisions, {graph.Edges.Count} edges: {errors} errors, {warnings} warnings");
-foreach (var group in graph.Diagnostics.GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
-    Console.WriteLine($"  {group.Key}: {group.Count()}");
-
-if (graphOut is not null)
-{
-    var json = JsonSerializer.Serialize(graph, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
-    File.WriteAllText(graphOut, json);
-}
-
-var errorsNowList = Baseline.Errors(graph);
-
 // A configured baseline that is missing is an empty one: every error is new. Failing closed beats a gate that
 // silently stops gating because a file was renamed.
 IReadOnlyList<string>? baseline = null;
@@ -170,7 +158,47 @@ if (baselinePath is not null)
     baseline = File.Exists(full) ? Baseline.Parse(File.ReadAllText(full)) : [];
 }
 
-if (errorsAtBase is null && baseline is null)
+var gated = errorsAtBase is not null || baseline is not null;
+var known = gated ? Gate.Known(errorsAtBase, baseline) : [];
+var lines = Report.Classify(graph.Diagnostics, known);
+var hidden = 0;
+foreach (var (d, isKnown) in lines)
+{
+    if (errorsOnly && d.Severity != Severity.Error)
+        continue;
+    if (isKnown && !verbose)
+    {
+        hidden++;
+        continue;
+    }
+
+    var label = d.Severity == Severity.Warning ? "warning" : "error";
+    Console.WriteLine($"{d.Path}:{d.Line}: {label} {d.Code}{(isKnown ? " (known)" : "")}: {d.Message}");
+}
+
+if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+{
+    var workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE") ?? repo;
+    foreach (var (d, _) in lines.Where(l => l.Diagnostic.Severity == Severity.Error && !l.Known))
+        Console.WriteLine(Report.Annotation(d, Path.GetRelativePath(workspace, Path.Combine(repo, d.Path)).Replace('\\', '/')));
+}
+
+var errors = graph.Diagnostics.Count(d => d.Severity == Severity.Error);
+var warnings = graph.Diagnostics.Count - errors;
+Console.WriteLine();
+Console.WriteLine($"{graph.Docs.Count} docs, {graph.Decisions.Count} decisions, {graph.Edges.Count} edges: {errors} errors, {warnings} warnings");
+foreach (var group in graph.Diagnostics.GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
+    Console.WriteLine($"  {group.Key}: {group.Count()}");
+if (hidden > 0)
+    Console.WriteLine($"{hidden} known error(s) not shown; --verbose shows them");
+
+if (graphOut is not null)
+{
+    var json = JsonSerializer.Serialize(graph, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+    File.WriteAllText(graphOut, json);
+}
+
+if (!gated)
     return errors > 0 ? 1 : 0;
 
 var knownLabel = (errorsAtBase, baseline) switch
@@ -179,7 +207,8 @@ var knownLabel = (errorsAtBase, baseline) switch
     (not null, null) => since!,
     _ => $"baseline {baselinePath}",
 };
-var verdict = Gate.Decide(errorsNowList, Gate.Known(errorsAtBase, baseline));
+var errorsNowList = Baseline.Errors(graph);
+var verdict = Gate.Decide(errorsNowList, known);
 Console.WriteLine();
 foreach (var id in verdict.New)
     Console.WriteLine($"NEW   {id}");
