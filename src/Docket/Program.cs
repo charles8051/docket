@@ -9,12 +9,15 @@ const string Usage = """
     docket baseline [--repo <dir>] [--baseline <file>] [--require-frontmatter]
     docket migrate  [--repo <dir>] [--write]
     docket why      [--repo <dir>] <path>...
+    docket delta    [--repo <dir>] --since <rev>
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
       baseline  write the current errors to the baseline file
       migrate   add frontmatter (id and type) to every doc that has none; prints the plan unless --write
       why       list the decisions a file, or every file in a folder, cites, and what replaced each superseded one
+      delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
+                decision; prints nothing when there is nothing to report
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -31,7 +34,7 @@ const string Usage = """
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
-if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why"))
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -57,7 +60,7 @@ for (var i = 1; i < args.Length; i++)
         case "--baseline" when verb is "check" or "baseline" && i + 1 < args.Length:
             baselineArg = args[++i];
             break;
-        case "--since" when verb == "check" && i + 1 < args.Length:
+        case "--since" when verb is "check" or "delta" && i + 1 < args.Length:
             since = args[++i];
             break;
         case "--graph" when verb == "check" && i + 1 < args.Length:
@@ -106,13 +109,22 @@ try
     var graph = DocketRun.Check(files, Read, options);
     var baselinePath = baselineArg ?? config.Baseline;
     IReadOnlyList<string>? errorsAtBase = null;
+    DocGraph? before = null;
+    IReadOnlyList<string> baseFiles = [];
+    Func<string, string> readBase = _ => "";
+
+    if (verb == "delta" && since is null)
+    {
+        Console.Error.WriteLine($"docket delta: --since is required\n\n{Usage}");
+        return 2;
+    }
 
     if (since is not null)
     {
         try
         {
-            var (baseFiles, readBase) = RepoFiles.AtRevision(repo, since, path => DocketRun.IsMarkdown(path) || options.IsCited(path));
-            var before = DocketRun.Check(baseFiles, readBase, options);
+            (baseFiles, readBase) = RepoFiles.AtRevision(repo, since, path => DocketRun.IsMarkdown(path) || options.IsCited(path));
+            before = DocketRun.Check(baseFiles, readBase, options);
             errorsAtBase = Baseline.Errors(before);
             var permanence = Permanence.Check(before, graph, since);
             graph = graph with { Diagnostics = [.. graph.Diagnostics, .. permanence] };
@@ -126,6 +138,24 @@ try
 
     switch (verb)
     {
+        case "delta":
+        {
+            // A source file is in the change when it is new or its text differs from the base. Line endings are compared
+            // as git stores them, so a CRLF checkout does not put every file in the change.
+            static string Lf(string text) => text.Replace("\r\n", "\n");
+            var atBase = baseFiles.ToHashSet(StringComparer.Ordinal);
+            var changed = files
+                .Where(options.IsCited)
+                .Where(f => !atBase.Contains(f) || Lf(readBase(f)) != Lf(Read(f)))
+                .ToHashSet(StringComparer.Ordinal);
+            var text = Delta.Render(Delta.Compute(before!, graph, changed), since!);
+            if (text.Length == 0)
+                Console.Error.WriteLine($"docket delta: no decision changes since {since}");
+            else
+                Console.Write(text);
+            return 0;
+        }
+
         case "why":
         {
             if (whyPaths.Count == 0)

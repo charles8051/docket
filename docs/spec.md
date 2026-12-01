@@ -203,6 +203,25 @@ The base revision is read from git (`git ls-tree` and `git cat-file`), not from 
 merge commit's first parent on a pull request or merge queue, and the previous tip (`github.event.before`) on a push.
 The base branch's current tip would be wrong: it moves, and a re-run would read decisions added since as deleted.
 
+## Decision delta
+
+`docket delta --since <rev>` compares the graph at that revision with the graph now, as `check --since` does, and
+prints a Markdown report with these sections, each left out when empty:
+
+- **Added**: decisions whose id is new.
+- **Superseded**: decisions live at the base that now have `Superseded-by:`, each with every citation in the
+  repository that still names it.
+- **Removed**: decisions at the base whose id is gone.
+- **Retitled**: decisions whose title changed, compared as `DK041` compares them, folded for case and spacing.
+- **Relations**: docs that gained or lost a relation in frontmatter.
+- **Code in this change that cites a superseded decision**, and **code in this change that cites a decision**: the
+  citations in source files that are new or whose text differs from the base, with line endings compared as git
+  stores them. Only files under `citations` are read.
+
+Paths and ids are code spans and titles are escaped, since a pull-request comment does not resolve relative links. A
+report starts with the line `<!-- docket:delta -->`. With nothing to report, stdout is empty. The exit code is 0, or 2
+when `--since` is missing or names no commit. The report judges nothing: errors are `check`'s job.
+
 ## Stability
 
 Consumers pin a release, so an upgrade should not turn a green repository red:

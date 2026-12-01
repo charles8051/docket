@@ -145,6 +145,31 @@ public sealed class PropertyTests
             return System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
         });
 
+    private static DocGraph GraphOf(string[] texts) =>
+        DocketRun.Check(texts.Select((_, i) => $"docs/d{i}.md").ToList(), p => texts[int.Parse(p[6..^3], System.Globalization.CultureInfo.InvariantCulture)], new CheckOptions());
+
+    [Fact]
+    public void A_change_that_changes_nothing_has_an_empty_delta() =>
+        Doc.Array[1, 5].Sample(texts =>
+        {
+            var graph = GraphOf(texts);
+            return Delta.Render(Delta.Compute(graph, GraphOf(texts), new HashSet<string>()), "base").Length == 0;
+        });
+
+    [Fact]
+    public void Reversing_a_change_swaps_what_it_added_and_removed() =>
+        Gen.Select(Doc.Array[1, 4], Doc.Array[1, 4]).Sample((was, now) =>
+        {
+            var before = GraphOf(was);
+            var after = GraphOf(now);
+            var forward = Delta.Compute(before, after, new HashSet<string>());
+            var back = Delta.Compute(after, before, new HashSet<string>());
+            return forward.Added.Select(d => d.Id).SequenceEqual(back.Removed.Select(d => d.Id))
+                && forward.Removed.Select(d => d.Id).SequenceEqual(back.Added.Select(d => d.Id))
+                && forward.Retitled.Count == back.Retitled.Count
+                && forward.Relations.Count == back.Relations.Count;
+        });
+
     [Fact]
     public void Every_citation_found_is_a_ref_on_a_line_of_the_file() =>
         Gen.OneOf(Markdown, NastyString).Sample(text =>
