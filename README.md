@@ -99,6 +99,31 @@ error that is gone is reported but never fails, so a stale or mismerged baseline
 A check prints only the errors that are new, and counts the known ones; `--verbose` prints those too. Under GitHub
 Actions each new error is also an `::error` annotation, so it shows on the file in the pull request.
 
+## When to cite
+
+A comment says why the code is the way it is. The code already says what it does. A citation is a comment whose why
+lives in a decision.
+
+- **Cite where the code carries out a decision a reader might undo.** A retry limit, an ordering, a format, a check
+  that looks redundant, or a feature that is left out on purpose. Put the citation on the line that does it.
+- **Cite the decision, not the document.** Write `[[payments-adr/D3]]`, not `[[payments-adr]]`. A decision can be
+  superseded, and docket warns on code that still cites the old one. A document-level citation cannot go stale in
+  that way.
+- **Do not cite on every class or function.** A citation nobody needs is noise, and it hides the ones that matter.
+  Code with no decision behind it needs no citation.
+- **A superseded citation is work.** Change the code to follow the new decision, then cite that decision.
+  Re-pointing the citation alone makes it claim something the code does not do.
+
+To give the same guidance to coding agents, add this to the repository's `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+Comments explain why, not what. When code carries out a documented decision that a reader might
+reverse, cite it on that line, as `// [[<doc-id>/D<n>]]`. Cite decisions, not whole documents, and
+do not add citations to code that has no decision behind it. Before changing cited code, run
+`docket why <file>`. If a cited decision is superseded, update the code to the new decision before
+re-citing it.
+```
+
 ## Run it locally
 
 Docket is the dotnet tool `Docket` on nuget.org. Install it as a local tool, so the version is recorded in the
