@@ -134,6 +134,11 @@ names a superseded decision. The diagnostic is reported on the source file. `--g
 resolves, with its path and line. A citation records which decision the code means to follow. It does not show that
 the code does so.
 
+`docket why <path>...` prints each citation in the named files, or in every file under a named folder: the decision's
+title, its doc and the doc's `status`, and for a superseded decision the live end of its `Superseded-by:` chain. It
+reads the named files whether or not `citations` covers them, and exits 0 unless a path is outside the repository or
+holds no source file.
+
 References and links inside code spans and fenced code blocks are not references. Absolute URLs are not checked. A
 leading `/` in a link is relative to the repository root, as on GitHub.
 

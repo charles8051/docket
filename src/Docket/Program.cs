@@ -8,11 +8,13 @@ const string Usage = """
     docket check    [--repo <dir>] [--baseline <file>] [--since <rev>] [--require-frontmatter] [--graph <out.json>] [--errors-only] [--verbose]
     docket baseline [--repo <dir>] [--baseline <file>] [--require-frontmatter]
     docket migrate  [--repo <dir>] [--write]
+    docket why      [--repo <dir>] <path>...
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
       baseline  write the current errors to the baseline file
       migrate   add frontmatter (id and type) to every doc that has none; prints the plan unless --write
+      why       list the decisions a file, or every file in a folder, cites, and what replaced each superseded one
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -29,7 +31,7 @@ const string Usage = """
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
-if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate"))
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -44,6 +46,7 @@ var requireFrontmatter = false;
 var errorsOnly = false;
 var verbose = false;
 var write = false;
+var whyPaths = new List<string>();
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -71,6 +74,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--write" when verb == "migrate":
             write = true;
+            break;
+        case var path when verb == "why" && !path.StartsWith('-'):
+            whyPaths.Add(path);
             break;
         default:
             Console.Error.WriteLine($"unknown argument `{args[i]}` for `{verb}`\n\n{Usage}");
@@ -116,6 +122,44 @@ if (since is not null)
 
 switch (verb)
 {
+    case "why":
+    {
+        if (whyPaths.Count == 0)
+        {
+            Console.Error.WriteLine("docket why: name a file or folder");
+            Console.Error.WriteLine();
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
+
+        // A path is relative to the current directory, as a shell user types it. A folder means every file in it.
+        var wanted = whyPaths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
+        var outside = wanted.FirstOrDefault(w => w == ".." || w.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(w));
+        if (outside is not null)
+        {
+            Console.Error.WriteLine($"docket why: `{outside}` is outside the repository");
+            return 2;
+        }
+
+        // Every path must name at least one source file, so a typo is reported rather than silently skipped.
+        static bool Under(string file, string path) => path == "." || file == path || file.StartsWith(path + "/", StringComparison.Ordinal);
+        var empty = wanted.Select((w, i) => (w, i)).Where(p => !files.Any(f => !DocketRun.IsMarkdown(f) && Under(f, p.w))).ToList();
+        if (empty.Count > 0)
+        {
+            Console.Error.WriteLine($"docket why: no source file at {string.Join(", ", empty.Select(p => whyPaths[p.i]))}");
+            return 2;
+        }
+
+        var sources = files.Where(f => !DocketRun.IsMarkdown(f) && wanted.Any(w => Under(f, w))).Order(StringComparer.Ordinal).ToList();
+
+        var explanations = Why.Explain(graph, sources.SelectMany(f => Citations.Scan(f, Read(f))));
+        foreach (var e in explanations)
+            Console.WriteLine(Why.Render(e));
+        if (explanations.Count == 0)
+            Console.WriteLine($"no citations in {sources.Count} file(s)");
+        return 0;
+    }
+
     case "migrate":
     {
         var plan = Migration.PlanFor(graph, Read, options);
