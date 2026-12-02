@@ -66,6 +66,16 @@ public sealed class WhyBodyTests
             .Decisions.Single().Body.Should().Be("The text.");
 
     [Fact]
+    public void A_setext_decision_that_follows_does_not_leak_its_title_into_the_body_before_it() =>
+        Graph("---\nid: x\ntype: adr\n---\n# X\n\n## Decision 1: Pick\n\nThe text.\n\nDecision 2: Next\nacross two lines\n----------------\n\nMore.\n")
+            .Decisions.Select(d => d.Body).Should().Equal("The text.", "More.");
+
+    [Fact]
+    public void A_body_keeps_trailing_whitespace_inside_it() =>
+        Graph("---\nid: x\ntype: adr\n---\n# X\n\n## Decision 1: Pick\n  \nA hard break  \nnext line\n\t\n")
+            .Decisions.Single().Body.Should().Be("A hard break  \nnext line");
+
+    [Fact]
     public void A_superseded_citation_prints_its_own_text_then_the_text_of_the_decision_in_force() =>
         Render("pay-adr/D1").Should().Be(
             """
@@ -108,7 +118,7 @@ public sealed class WhyBodyTests
         {
             var written = string.Join('\n', lines);
             var doc = $"---\nid: x\ntype: adr\n---\n# X\n\n## Decision 1: Pick\n{written}\n\n## Decision 2: Next\n";
-            var expected = lines.Select(l => l.TrimEnd()).SkipWhile(l => l.Length == 0).Reverse().SkipWhile(l => l.Length == 0).Reverse();
+            var expected = lines.SkipWhile(string.IsNullOrWhiteSpace).Reverse().SkipWhile(string.IsNullOrWhiteSpace).Reverse();
             Graph(doc).Decisions.Single(d => d.Number == 1).Body.Should().Be(string.Join('\n', expected));
         });
     }

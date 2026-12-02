@@ -33,7 +33,7 @@ public static partial class DocParser
 
         var headings = document.Descendants<HeadingBlock>().ToList();
         var anchors = Anchors(headings, text);
-        var decisions = Decisions(source.Path, headings, lines, CodeLines(document, text), diagnostics);
+        var decisions = Decisions(source.Path, headings, text, lines, CodeLines(document, text), diagnostics);
         var links = Links(document);
         var wikiRefs = WikiRefs(document, text);
         UnclosedFences(source.Path, document, lines, diagnostics);
@@ -185,7 +185,7 @@ public static partial class DocParser
         return result;
     }
 
-    private static List<DecisionHeading> Decisions(string path, List<HeadingBlock> headings, string[] lines, HashSet<int> codeLines, List<Diagnostic> diagnostics)
+    private static List<DecisionHeading> Decisions(string path, List<HeadingBlock> headings, string text, string[] lines, HashSet<int> codeLines, List<Diagnostic> diagnostics)
     {
         var decisions = new List<DecisionHeading>();
         for (var i = 0; i < headings.Count; i++)
@@ -209,13 +209,14 @@ public static partial class DocParser
             }
 
             // The section runs to the next heading at the same or a higher level, or to the next decision at any level:
-            // a nested decision's `Superseded-by:` is its own.
+            // a nested decision's `Superseded-by:` is its own. It ends where that heading starts: a setext heading's
+            // line is its underline, and its title comes before it.
             var endLine = lines.Length;
             for (var j = i + 1; j < headings.Count; j++)
             {
                 if (headings[j].Level <= heading.Level || DecisionTitle().IsMatch(InlineText(headings[j].Inline)))
                 {
-                    endLine = headings[j].Line;
+                    endLine = text.AsSpan(0, Math.Min(headings[j].Span.Start, text.Length)).Count('\n');
                     break;
                 }
             }
@@ -243,16 +244,16 @@ public static partial class DocParser
     }
 
     /// <summary>
-    /// A decision's text: its section after the heading, without the blank lines around it. Markdig puts a setext
-    /// heading's line on its underline, so the line after the heading's own starts the body for both kinds.
+    /// A decision's text: its section after the heading, without the blank lines around it. Lines inside it are kept as
+    /// written. Markdig puts a setext heading's line on its underline, so the line after it starts the body for both kinds.
     /// </summary>
     private static string Body(string[] lines, int headingLine, int endLine)
     {
         var start = Math.Min(headingLine + 1, lines.Length);
-        var section = lines[start..Math.Max(start, Math.Min(endLine, lines.Length))].Select(l => l.TrimEnd()).ToList();
-        while (section.Count > 0 && section[0].Length == 0)
+        var section = lines[start..Math.Max(start, Math.Min(endLine, lines.Length))].ToList();
+        while (section.Count > 0 && string.IsNullOrWhiteSpace(section[0]))
             section.RemoveAt(0);
-        while (section.Count > 0 && section[^1].Length == 0)
+        while (section.Count > 0 && string.IsNullOrWhiteSpace(section[^1]))
             section.RemoveAt(section.Count - 1);
         return string.Join('\n', section);
     }
