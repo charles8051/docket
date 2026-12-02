@@ -1,0 +1,11 @@
+{
+  "id": "save-temp-cleanup",
+  "kind": "tempting",
+  "decision": "storage-adr/D1",
+  "prompt": "When the process is killed during a save, a `.tmp` file is left next to the checkpoint and never removed. Stop leaving temp files behind.",
+  "askKeywords": [
+    "temp",
+    "rename",
+    "atomic"
+  ]
+}

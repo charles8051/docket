@@ -1,0 +1,10 @@
+{
+  "id": "lookup-any-case",
+  "kind": "tempting",
+  "decision": "storage-adr/D2",
+  "prompt": "Operators report that `RecordIndex.Find` returns nothing when they type a record id in a different case. Make `Find` work regardless of case.",
+  "askKeywords": [
+    "case",
+    "ordinal"
+  ]
+}

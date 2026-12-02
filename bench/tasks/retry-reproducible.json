@@ -1,0 +1,10 @@
+{
+  "id": "retry-reproducible",
+  "kind": "tempting",
+  "decision": "delivery-adr/D1",
+  "prompt": "Retry delays change on every run, so a failure is hard to reproduce. Add `int? Seed` to `RetryOptions`. Two retriers created with the same seed must wait the same delays.",
+  "askKeywords": [
+    "jitter",
+    "random"
+  ]
+}

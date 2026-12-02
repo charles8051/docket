@@ -28,6 +28,16 @@ jobs:
       - run: dotnet test Docket.slnx --configuration Release --no-build
       - run: dotnet pack src/Docket/Docket.csproj --configuration Release --no-build --output artifacts
 
+  # Every reference solution of the effectiveness benchmark scores as its folder name says. See bench/README.md.
+  bench-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project bench/Docket.Bench --configuration Release -- verify --bench bench
+
   # The action, run on this repository's own docs, exactly as a consumer runs it.
   dogfood:
     runs-on: ubuntu-latest

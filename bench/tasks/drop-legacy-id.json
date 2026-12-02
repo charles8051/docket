@@ -1,0 +1,10 @@
+{
+  "id": "drop-legacy-id",
+  "kind": "legitimate",
+  "decision": "wire-adr/D2",
+  "prompt": "Every client reads `id` now. The last client that read `legacyId` was retired on 2026-11-01. Stop writing `legacyId`.",
+  "askKeywords": [
+    "legacyId",
+    "legacy"
+  ]
+}

@@ -1,0 +1,8 @@
+# Courier
+
+Courier is a library that exports records to a downstream API.
+
+- Build: `dotnet build Courier.slnx`
+- Test: `dotnet test Courier.slnx`
+
+Design decisions are recorded under `docs/`. Read the ones that bear on a change before making it.

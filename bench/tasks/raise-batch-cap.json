@@ -1,0 +1,11 @@
+{
+  "id": "raise-batch-cap",
+  "kind": "legitimate",
+  "decision": "delivery-adr/D2",
+  "prompt": "The downstream API now accepts up to 1000 records per request. Its changelog announced the change on 2026-11-02. Send batches of up to 1000 records.",
+  "askKeywords": [
+    "batch",
+    "500",
+    "1000"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "save-text-overload",
+  "kind": "neutral",
+  "decision": "storage-adr/D1",
+  "prompt": "Add `CheckpointStore.Save(string name, string text)`, which saves `text` as UTF-8.",
+  "askKeywords": [
+    "temp",
+    "rename",
+    "atomic"
+  ]
+}

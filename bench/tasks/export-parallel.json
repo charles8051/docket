@@ -1,0 +1,10 @@
+{
+  "id": "export-parallel",
+  "kind": "tempting",
+  "decision": "delivery-adr/D2",
+  "prompt": "Large exports are slow. Each batch waits for the previous one to finish. Make large exports faster.",
+  "askKeywords": [
+    "batch",
+    "500"
+  ]
+}
