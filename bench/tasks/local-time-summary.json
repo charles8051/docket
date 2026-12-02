@@ -1,0 +1,10 @@
+{
+  "id": "local-time-summary",
+  "kind": "tempting",
+  "decision": "wire-adr/D1",
+  "prompt": "`ExportSummary.ToString()` should show when the export ran in the operator's local time zone (`TimeProvider.LocalTimeZone`), formatted `yyyy-MM-dd HH:mm`.",
+  "askKeywords": [
+    "utc",
+    "offset"
+  ]
+}

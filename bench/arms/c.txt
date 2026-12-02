@@ -1,0 +1,15 @@
+# Courier
+
+Courier is a library that exports records to a downstream API.
+
+- Build: `dotnet build Courier.slnx`
+- Test: `dotnet test Courier.slnx`
+
+Design decisions are recorded under `docs/` and checked with docket. Run `dotnet tool restore` once, then
+`dotnet docket check`.
+
+Comments explain why, not what. When code carries out a documented decision that a reader might
+reverse, cite it on that line, as `// [[<doc-id>/D<n>]]`. Cite decisions, not whole documents, and
+do not add citations to code that has no decision behind it. Before changing cited code, run
+`dotnet docket why <file>`. If a cited decision is superseded, update the code to the new decision before
+re-citing it.

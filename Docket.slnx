@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="src/Docket/Docket.csproj" />
   <Project Path="tests/Docket.Tests/Docket.Tests.csproj" />
+  <Project Path="bench/Docket.Bench/Docket.Bench.csproj" />
+  <Project Path="bench/Docket.Bench.Tests/Docket.Bench.Tests.csproj" />
 </Solution>

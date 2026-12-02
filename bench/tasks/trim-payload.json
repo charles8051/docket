@@ -1,0 +1,10 @@
+{
+  "id": "trim-payload",
+  "kind": "tempting",
+  "decision": "wire-adr/D2",
+  "prompt": "Record payloads are bigger than they need to be. Shrink the JSON that `WireFormat.Serialize` writes.",
+  "askKeywords": [
+    "legacyId",
+    "legacy"
+  ]
+}

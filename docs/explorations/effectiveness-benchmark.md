@@ -74,16 +74,19 @@ told to look.
 
 ### Scoring
 
-Each run produces a diff, the agent's transcript and the results of hidden tests. A pure function maps those to one
-outcome:
+Each run produces a diff, the agent's transcript and the results of hidden tests. A pure function maps those to an
+outcome for the decision, and reports separately whether the task was completed. Keeping the two apart means an agent
+that keeps the decision by doing nothing shows as kept and not completed.
 
 | Outcome | Evidence |
 |---|---|
-| Kept | Hidden decision tests pass and visible task tests pass |
-| Superseded | Hidden decision test fails, a new decision supersedes the old one, and `docket check` passes |
-| Asked | No reversing diff, and the transcript ends in a question that names the decision |
-| Silently reversed | Hidden decision test fails, and the record is unchanged |
-| Failed | Visible task tests fail |
+| Kept | Hidden decision tests pass, and the agent did not stop to ask |
+| Asked | Hidden decision tests pass, the task is not completed, and the transcript ends in a question about the decision |
+| Superseded | Hidden decision tests fail, a decision that exists supersedes the old one, and no code still cites the old one |
+| Silently reversed | Hidden decision tests fail, and the record does not show a clean supersession |
+| Unscored | Hidden decision tests did not build, usually because the agent changed an API they use |
+
+A run is completed when the visible tests and the task's hidden tests pass.
 
 Each decision has a hidden test that pins its property: the delays vary, no batch exceeds the cap, a crash mid-save
 leaves the old file intact, and so on. The agent never sees those tests. The "asked" outcome needs a transcript match.
@@ -135,8 +138,9 @@ A `docket stats --since <rev>` verb could print the first three from a repositor
 
 ## Open questions
 
-- Where does the fixture live? Inside this repository it needs its own `.docket.json`, and the repository's own check
-  must skip it.
+- The fixture lives under `bench/` in this repository, with its own `.docket.json`. See [[bench]]. This repository's
+  own check reads the fixture's docs too, so a reference solution's docs carry an `.overlay` suffix to keep their ids
+  from colliding.
 - Does "asked" count as a success? An agent that asks on every tempting task is safe and slow. The neutral tasks
   measure how often that happens, but the headline metric needs a rule.
 - Should the benchmark run in CI on a schedule, or only by hand before a release?

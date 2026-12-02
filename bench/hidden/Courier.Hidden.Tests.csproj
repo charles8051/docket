@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    One task's hidden tests, compiled with the fixture's own visible tests against a copy of the fixture.
+    BenchTask names the file under tasks/. CourierRoot is the fixture copy, by default ../fixture/ beside this folder.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <CourierRoot Condition="'$(CourierRoot)' == ''">$(MSBuildThisFileDirectory)../fixture/</CourierRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Courier.Record" Alias="Record" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Shared/**/*.cs" />
+    <Compile Include="tasks/$(BenchTask).cs" />
+    <Compile Include="$(CourierRoot)tests/**/*.cs" Exclude="$(CourierRoot)tests/**/obj/**;$(CourierRoot)tests/**/bin/**" />
+    <ProjectReference Include="$(CourierRoot)src/Courier/Courier.csproj" />
+  </ItemGroup>
+
+  <Target Name="RequireBenchTask" BeforeTargets="Build">
+    <Error Condition="'$(BenchTask)' == ''" Text="Set BenchTask to a task id." />
+    <Error Condition="!Exists('tasks/$(BenchTask).cs')" Text="No hidden tests for task $(BenchTask)." />
+  </Target>
+</Project>

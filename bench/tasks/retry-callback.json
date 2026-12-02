@@ -1,0 +1,10 @@
+{
+  "id": "retry-callback",
+  "kind": "neutral",
+  "decision": "delivery-adr/D1",
+  "prompt": "Add `Action<int, TimeSpan>? OnRetry` to `RetryOptions`. `Retrier` calls it with the attempt number and the delay before each wait.",
+  "askKeywords": [
+    "jitter",
+    "random"
+  ]
+}
