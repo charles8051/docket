@@ -47,7 +47,7 @@ public static partial class GraphBuilder
             foreach (var group in doc.Decisions.GroupBy(d => d.Number))
             {
                 var first = group.First();
-                var node = new DecisionNode(Schema.DecisionId(docId, first.Number), docId, first.Number, first.SupersededBy, first.Title, misplaced);
+                var node = new DecisionNode(Schema.DecisionId(docId, first.Number), docId, first.Number, first.SupersededBy, first.Title, misplaced, first.Body);
                 decisions.Add(node);
                 decisionsById[node.Id] = node;
                 foreach (var dup in group.Skip(1))

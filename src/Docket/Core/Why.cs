@@ -94,6 +94,46 @@ public static class Why
         return $"{line}\n    superseded; {now}".TrimEnd();
     }
 
+    /// <summary>
+    /// Each explanation, followed by the text of the decisions it names: the cited one, and the one in force when it was
+    /// superseded. A decision's text is printed the first time it appears, so a folder that cites one decision many
+    /// times prints it once.
+    /// </summary>
+    public static string RenderWithBodies(IReadOnlyList<Explanation> explanations)
+    {
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var lines = new List<string>();
+        var afterBody = false;
+        foreach (var e in explanations)
+        {
+            if (afterBody)
+                lines.Add("");
+            lines.Add(Render(e));
+            afterBody = false;
+            foreach (var decision in Named(e))
+            {
+                if (decision.Body.Length == 0 || !shown.Add(decision.Id))
+                    continue;
+                lines.Add("");
+                lines.Add($"    {decision.Id}:");
+                lines.AddRange(decision.Body.Split('\n').Select(l => l.Length == 0 ? "" : "        " + l));
+                afterBody = true;
+            }
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>The cited decision, then the decision in force at the end of its chain, if the chain reaches one.</summary>
+    private static IEnumerable<DecisionNode> Named(Explanation e)
+    {
+        if (e.Decision is null)
+            yield break;
+        yield return e.Decision;
+        if (e.Successors.Count > 0 && e.Successors[^1].SupersededBy is null)
+            yield return e.Successors[^1];
+    }
+
     private static string Quote(string title) => title.Length == 0 ? "" : $"\"{title}\" ";
 
     /// <summary>Follows <c>Superseded-by:</c> until a live decision, a dangling reference, or a cycle.</summary>

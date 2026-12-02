@@ -59,7 +59,7 @@ public sealed record Frontmatter(
 /// A <c>Decision N</c> heading. <see cref="SupersededBy"/> is the raw reference after <c>Superseded-by:</c>.
 /// <see cref="Title"/> is the heading's rendered text.
 /// </summary>
-public sealed record DecisionHeading(int Number, int Line, string? SupersededBy, int? SupersededLine = null, string Title = "");
+public sealed record DecisionHeading(int Number, int Line, string? SupersededBy, int? SupersededLine = null, string Title = "", string Body = "");
 
 /// <summary>A markdown link or image whose URL is not absolute. <see cref="Url"/> is as written.</summary>
 public sealed record RelativeLink(string Url, int Line);
@@ -89,7 +89,7 @@ public sealed record DocNode(string Id, string Path, string? Type, string? Statu
 /// A decision in the graph. <see cref="Misplaced"/> is true when its doc's type may not hold decisions (DK031): it has an
 /// id so references resolve, but it is not permanent.
 /// </summary>
-public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "", bool Misplaced = false)
+public sealed record DecisionNode(string Id, string DocId, int Number, string? SupersededBy, string Title = "", bool Misplaced = false, string Body = "")
 {
     /// <summary>The citations in code that name this decision, in <see cref="DocGraph.Citations"/> order. A citation of its doc is not one.</summary>
     public IReadOnlyList<Citation> CitedBy { get; init; } = [];
