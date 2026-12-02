@@ -120,9 +120,11 @@ To give the same guidance to coding agents, add this to the repository's `AGENTS
 Comments explain why, not what. When code carries out a documented decision that a reader might
 reverse, cite it on that line, as `// [[<doc-id>/D<n>]]`. Cite decisions, not whole documents, and
 do not add citations to code that has no decision behind it. Before changing cited code, run
-`docket why <file>`. If a cited decision is superseded, update the code to the new decision before
-re-citing it.
+`docket why --body <file>`. If a cited decision is superseded, update the code to the new decision
+before re-citing it.
 ```
+
+An agent can skip that step. The [agent hook](#agent-hook) runs it before every edit.
 
 ## Run it locally
 
@@ -149,6 +151,9 @@ decision that replaced it. Run it from the repository root, or pass `--repo`:
 src/Payments/Retry.cs:12: payments-adr/D1 "Decision 1: Retry twice" (docs/payments/adr.md, accepted)
     superseded; now payments-adr/D3 "Decision 3: Jittered backoff"
 ```
+
+`--body` also prints the text of each cited decision, and of the decision in force when it was superseded. A decision
+cited on many lines is printed once.
 
 `docket delta --since <rev>` prints, as Markdown, what a change did to the repository's reasoning: decisions added,
 superseded, removed or retitled, relations changed, and the code in the change that cites a decision. A superseded
@@ -195,6 +200,40 @@ whose report becomes empty keeps its comment, rewritten to say so.
 in `.docket.json`. In `--graph` output, each doc and decision lists the citations that name it under `citedBy`.
 
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
+
+## Agent hook
+
+A Claude Code hook can show an agent the decisions a file cites before the agent edits it. The edit is not blocked.
+Save this as `.claude/hooks/docket-why.sh` and make it executable. It needs `jq`.
+
+```sh
+#!/bin/sh
+# Before an agent edits a file, put the decisions the file cites into its context.
+path="$(jq -r '.tool_input.file_path // empty')"
+[ -f "$path" ] || exit 0
+cd "$CLAUDE_PROJECT_DIR" || exit 0
+why="$(dotnet docket why --body "$path" 2>/dev/null)" || exit 0
+case "$why" in "" | "no citations in "*) exit 0 ;; esac
+jq -n --arg why "$why" '{hookSpecificOutput: {hookEventName: "PreToolUse",
+  additionalContext: ("This file cites recorded decisions. Follow them, or supersede them in their doc first.\n\n" + $why)}}'
+```
+
+Register it in `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/docket-why.sh" }]
+      }
+    ]
+  }
+}
+```
+
+A new file, a doc, or a file that cites nothing adds nothing.
 
 ## Use it without CI
 

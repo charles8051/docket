@@ -236,10 +236,25 @@ public static partial class DocParser
                 break;
             }
 
-            decisions.Add(new DecisionHeading(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), heading.Line + 1, supersededBy, supersededLine, title.Trim()));
+            decisions.Add(new DecisionHeading(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), heading.Line + 1, supersededBy, supersededLine, title.Trim(), Body(lines, heading.Line, endLine)));
         }
 
         return decisions;
+    }
+
+    /// <summary>
+    /// A decision's text: its section after the heading, without the blank lines around it. Markdig puts a setext
+    /// heading's line on its underline, so the line after the heading's own starts the body for both kinds.
+    /// </summary>
+    private static string Body(string[] lines, int headingLine, int endLine)
+    {
+        var start = Math.Min(headingLine + 1, lines.Length);
+        var section = lines[start..Math.Max(start, Math.Min(endLine, lines.Length))].Select(l => l.TrimEnd()).ToList();
+        while (section.Count > 0 && section[0].Length == 0)
+            section.RemoveAt(0);
+        while (section.Count > 0 && section[^1].Length == 0)
+            section.RemoveAt(section.Count - 1);
+        return string.Join('\n', section);
     }
 
     /// <summary>The rendered text of a heading, which is what GitHub slugs.</summary>

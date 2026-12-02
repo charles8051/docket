@@ -137,7 +137,9 @@ the code does so.
 `docket why <path>...` prints each citation in the named files, or in every file under a named folder: the decision's
 title, its doc and the doc's `status`, and for a superseded decision the live end of its `Superseded-by:` chain. It
 reads the named files whether or not `citations` covers them, and exits 0 unless a path is outside the repository or
-holds no source file.
+holds no source file. With `--body` it also prints the text of the cited decision, and of the live end of its chain,
+each decision once. A decision's text is its section without the heading or the blank lines around it. `--graph`
+carries it as each decision's `body`.
 
 In `--graph` output each doc and decision has `citedBy`: the citations that name it exactly. A citation of a doc is
 not a citation of its decisions. `docket uncited` lists the live decisions with no citation, live meaning not

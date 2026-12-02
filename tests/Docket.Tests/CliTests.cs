@@ -142,6 +142,19 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void Why_body_prints_the_text_of_each_cited_decision_and_only_why_takes_it()
+    {
+        Write("docs/pay.md", Adr + "\nRetry twice, then give up.\n");
+        Write("src/Pay.cs", "// [[pay-adr/D2]]\n");
+
+        var run = Docket("why", "--body", "src/Pay.cs");
+        run.Exit.Should().Be(0);
+        run.Out.Should().Contain("    pay-adr/D2:\n        Retry twice, then give up.");
+
+        Docket("check", "--body").Exit.Should().Be(2);
+    }
+
+    [Fact]
     public void Delta_needs_since_prints_nothing_without_changes_and_a_report_with_them()
     {
         Docket("delta").Exit.Should().Be(2);

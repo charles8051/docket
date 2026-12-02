@@ -8,7 +8,7 @@ const string Usage = """
     docket check    [--repo <dir>] [--baseline <file>] [--since <rev>] [--require-frontmatter] [--graph <out.json>] [--errors-only] [--verbose]
     docket baseline [--repo <dir>] [--baseline <file>] [--require-frontmatter]
     docket migrate  [--repo <dir>] [--write]
-    docket why      [--repo <dir>] <path>...
+    docket why      [--repo <dir>] [--body] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
 
@@ -31,6 +31,7 @@ const string Usage = """
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
       --status               only decisions in docs with this status (repeatable; case is ignored)
+      --body                 also print the text of each cited decision, and of the decision that replaced it
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
@@ -52,6 +53,7 @@ var requireFrontmatter = false;
 var errorsOnly = false;
 var verbose = false;
 var write = false;
+var body = false;
 var whyPaths = new List<string>();
 var statuses = new List<string>();
 for (var i = 1; i < args.Length; i++)
@@ -84,6 +86,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--status" when verb == "uncited" && i + 1 < args.Length:
             statuses.Add(args[++i]);
+            break;
+        case "--body" when verb == "why":
+            body = true;
             break;
         case var path when verb == "why" && !path.StartsWith('-'):
             whyPaths.Add(path);
@@ -208,8 +213,11 @@ try
             var sources = selection.Sources;
 
             var explanations = Why.Explain(graph, sources.SelectMany(f => Citations.Scan(f, Read(f))));
-            foreach (var e in explanations)
-                Console.WriteLine(Why.Render(e));
+            if (body && explanations.Count > 0)
+                Console.WriteLine(Why.RenderWithBodies(explanations));
+            else
+                foreach (var e in explanations)
+                    Console.WriteLine(Why.Render(e));
             if (explanations.Count == 0)
                 Console.WriteLine($"no citations in {sources.Count} file(s)");
             return 0;
