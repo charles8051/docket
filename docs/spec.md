@@ -99,6 +99,12 @@ do not count. A live decision
 is never deleted. Once a decision is superseded on the base revision, a later change may delete it (see Decision
 permanence).
 
+Supersession is whole. docket has no way to mark part of a decision superseded, and every citation of a superseded
+decision is a `DK013` warning. When a new decision changes only part of an old one, write a new decision that restates
+the old one with the change folded in, and supersede the old one by it. Then check each citation and point it at the
+new decision. A citation of the old decision may rest on the part that changed, so the warning stands until someone
+checks it.
+
 ## References
 
 | Form | Resolves to |
