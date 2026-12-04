@@ -49,7 +49,9 @@ have. Paths first; symbols only if paths prove their worth.
 
 For each citation pair the change touches, ask a model whether the code does what the decision says. A pair is
 touched when the change edits a cited line or its enclosing function, or edits the text of a cited decision.
-`docket delta` already finds most of these.
+`docket delta` finds two of these: changed lines that carry a citation, and changed decisions. An edit to another line
+of a cited function carries no citation, so delta does not see it. A separate step must map each changed line to its
+enclosing function and look for a citation there.
 
 The input to the model is bounded: the decision's heading and body, and the cited line with its enclosing function.
 This is the property that makes the audit cheap. The model never reads the whole repository.
@@ -65,12 +67,13 @@ Two kinds of model fit:
 - **A small generative model.** It can explain a mismatch, which a classifier cannot. It costs more per pair, and its
   answers vary between runs.
 
-The classifier is the better first pass. A calibrated probability from a pinned model allows a threshold that stays
-valid across runs, so a confident "no" can be reported as a finding rather than an opinion. The generative model is
-the second pass: it sees only the pairs the classifier rejected or was unsure of, and writes the explanation that
-goes into the finding.
+The classifier is the better first pass. A pinned model gives the same probability for the same pair on every run,
+so a threshold tuned once gives the same verdicts later. Pinning does not show that the probabilities are calibrated
+for judging code against decision prose. Only an evaluation on real drift can show that (see Pilot). The generative
+model is the second pass: it sees only the pairs the classifier rejected or was unsure of, and writes the explanation
+that goes into the finding.
 
-The result is a pull request comment, not a failed build, until a pilot shows the threshold holds.
+The result is a pull request comment, not a failed build, until the evaluation shows the threshold holds.
 
 ### 3. Full sweep
 
@@ -104,25 +107,33 @@ around it:
 
 An existing PR review bot can host step 2 as one more persona, fed the pair list, instead of a new workflow.
 
-Sending source to a hosted model is a decision for each repository's owner. A private repository may not allow it. The
-audit should run against a self-hosted model as well as a hosted one, and say in its output which it used.
+Each pair sends decision text and source code to the model. For a hosted model, that content leaves the
+repository. Hosted submission is therefore off by default. A repository turns it on in its own configuration, naming
+the provider, and only after its owner has accepted that provider's data-use and retention terms. Without that opt-in,
+the audit runs against a self-hosted model or does not run. Its output names the model and where it ran.
 
 ## Pilot
 
-Before building any of layers 2 and 3:
+The pilot has two stages, and only the second can support a threshold.
 
-1. Take about 30 citation pairs from a real repository.
-2. Break some on purpose: change a constant, reverse an ordering, remove a check the decision requires.
-3. Ask the classifier about every pair, and record the probabilities.
+**Feasibility.** Take about 30 citation pairs from a real repository. Break some on purpose: change a constant, reverse
+an ordering, remove a check the decision requires. Ask the classifier about every pair and record the probabilities.
+If no threshold separates broken from intact here, stop: the model cannot see even planted drift. Passing shows little
+more than that. Planted mutations are easier to see than real drift, and a threshold chosen and judged on the same
+small set overstates how well it works.
 
-The pilot passes if one threshold separates the broken pairs from the intact ones with few errors on both sides. If it
-fails, try the generative model on the same set before dropping layer 2.
+**Evaluation.** Collect real drift from git history: commits that changed cited code and were later fixed, or
+decisions reworded after the code moved on. Add an equal number of pairs known to agree. Choose the threshold on the
+feasibility set, then measure it once on this held-out set. Report both error rates. The threshold is fit to gate or
+to file issues only if both rates are acceptable on the held-out set.
+
+If the classifier fails either stage, try the generative model on the same sets before dropping layer 2.
 
 ## Recommendation
 
 Build layer 1 as a docket rule now. It is deterministic, needs no model, and catches docs that name a file that moved.
 
-Run the pilot for layer 2. Build layers 2 and 3 outside docket only if it passes. Leave the `§` question until a
+Run the pilot for layer 2. Build layers 2 and 3 outside docket only if the evaluation stage passes. Leave the `§` question until a
 repository that uses section references adopts the audit.
 
 ## Open questions
