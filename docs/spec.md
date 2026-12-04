@@ -234,6 +234,21 @@ Paths and ids are code spans and titles are escaped, since a pull-request commen
 report starts with the line `<!-- docket:delta -->`. With nothing to report, stdout is empty. The exit code is 0, or 2
 when `--since` is missing or names no commit. The report judges nothing: errors are `check`'s job.
 
+## Prose drift audit
+
+`docket audit` is experimental. It pairs each citation of a live decision with the decision's text (its heading to
+the next heading at the same or a higher level, or the next decision heading) and the 15 lines before and 40 after the
+citing line. It sends each pair to a hosted model and prints the model's verdict: agrees, drifted or unsure, with a
+confidence and a sentence of explanation. A citation of a whole doc, of nothing, or of a superseded decision is not
+audited.
+
+Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
+`OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. By default at most 25 pairs are
+sent, and the output reports how many were skipped. `--limit <n>` changes the cap and `--limit all` removes it. Paths
+narrow the audit to those files, and `--since <rev>` to pairs whose source file or decision doc changed. The exit code
+is 0 whatever the verdicts, or 2 when `citations` is not set, the key is missing, or hosted submission was not allowed.
+See [[prose-drift-audit]] for the design.
+
 ## Stability
 
 Consumers pin a release, so an upgrade should not turn a green repository red:

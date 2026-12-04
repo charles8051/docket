@@ -194,6 +194,12 @@ whose report becomes empty keeps its comment, rewritten to say so.
 `status`. Many decisions shape process rather than code, so an uncited decision is not an error. It needs `citations`
 in `.docket.json`. In `--graph` output, each doc and decision lists the citations that name it under `citedBy`.
 
+`docket audit --hosted openrouter` asks a model whether the code around each citation still does what the cited
+decision says. It is experimental and advisory: it exits 0 whatever the model answers. Each pair is one billable
+request carrying the decision text and an unredacted window of source, so it runs only with `--hosted`, reads its key
+from `OPENROUTER_API_KEY`, and stops after 25 pairs by default. The output says how many pairs it skipped. Narrow the
+run with paths or `--since <rev>`, or pass `--limit all` to audit every pair.
+
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
 ## Use it without CI
