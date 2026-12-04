@@ -37,14 +37,13 @@ cat "\$src" > "\$out"
 SH
 chmod +x "$work/tools/uname" "$work/tools/curl"
 
-# One gh per case, each in its own directory added after the tools.
+# One gh per case, each in its own directory added after the tools. A gh whose verifier fails is covered by
+# tests/Docket.Tests/FetchReleaseTests.cs.
 make_gh() {
   mkdir -p "$work/gh-$1"
   printf '#!%s\n%s\n' "$bash_bin" "$2" > "$work/gh-$1/gh"
   chmod +x "$work/gh-$1/gh"
 }
-make_gh unsupported 'echo "unknown command \"$1\" for \"gh\"" >&2; exit 1'
-make_gh rejects 'echo "simulated attestation verification failure" >&2; exit 1'
 make_gh verifies 'exit 0'
 mkdir -p "$work/gh-missing"
 
@@ -65,14 +64,7 @@ run_case() { # <name> <gh dir> <expected stdout, with DEST for the destination>
   fi
 }
 
-run_case gh-unsupported unsupported ""
-run_case gh-rejects rejects ""
 run_case gh-missing missing ""
 run_case gh-verifies verifies "DEST/docket"
-
-if ! grep -q '::warning::' "$work/stderr-gh-unsupported"; then
-  echo "FAIL gh-unsupported: no ::warning:: on stderr"
-  failures=$((failures + 1))
-fi
 
 [[ "$failures" -eq 0 ]] || { echo "$failures failed"; exit 1; }
