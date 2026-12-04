@@ -71,7 +71,7 @@ if ! command -v gh >/dev/null; then
 fi
 if ! gh attestation verify "$dest/$asset" --repo "$repo" --source-ref "refs/tags/$tag" ${source_digest[@]+"${source_digest[@]}"} \
   --signer-workflow "$repo/.github/workflows/publish.yml" >/dev/null; then
-  echo "::warning::docket: $asset on release $tag could not be verified, so it is not run. If the workflow token lacks attestations: read, grant it."
+  echo "::warning::docket: $asset on release $tag could not be verified, so it is not run. If the workflow token lacks attestations: read, grant it." >&2
   exit 0
 fi
 
