@@ -129,7 +129,9 @@ fixed, or decisions reworded after the code moved on. A later fix may address so
 candidate and labels it drift only if the fix restored agreement with the cited decision. Add an equal number of pairs
 known to agree. Choose the threshold on the
 feasibility set, then measure it once on this held-out set. Report both error rates. The threshold is fit to gate or
-to file issues only if both rates are acceptable on the held-out set.
+to file issues only if both rates are acceptable on the held-out set. A held-out set with only a handful of verified
+drift pairs is inconclusive, even with no errors: it cannot support a gate, and the audit stays advisory until the set
+grows.
 
 If the classifier fails either stage, try the generative model on the same sets before dropping layer 2.
 
