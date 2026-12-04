@@ -18,5 +18,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Docket\Docket.csproj" />
+    <None Include="../../scripts/fetch-release.sh" Link="scripts/fetch-release.sh" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
