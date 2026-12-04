@@ -39,6 +39,63 @@ public static partial class Citations
         return citations;
     }
 
+    /// <summary>
+    /// The bare numbers written right after a citation of a decision, joined to it by <c>,</c>, <c>+</c>, <c>&amp;</c>,
+    /// <c>/</c> or <c>and</c>: <c>[[doc/D4]] + 15</c>, or <c>[[doc/D3]], 4 and 5</c>. Each reads as a decision of the
+    /// cited doc. A citation that ends its line with nothing after it but a joiner continues on the next comment line.
+    /// A number must stand alone: <c>and 2 others</c> or <c>, 2026-08-03</c> is not one. Pure.
+    /// </summary>
+    public static IReadOnlyList<BareDecisionNumber> BareNumbers(string path, string text)
+    {
+        if (text.Contains('\0', StringComparison.Ordinal))
+            return [];
+
+        var found = new List<BareDecisionNumber>();
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var start = CommentStart(line);
+            if (start < 0)
+                continue;
+            foreach (Match m in Bracketed().Matches(line, start))
+            {
+                var target = m.Groups[1].Value.Trim();
+                if (!Schema.IsRef(target) || Schema.SplitRef(target).Decision is null)
+                    continue;
+
+                var rest = line[(m.Index + m.Length)..];
+                if (DanglingJoiner().IsMatch(rest) && i + 1 < lines.Length && CommentStart(lines[i + 1]) is var next and >= 0)
+                    rest = rest.TrimEnd() + " " + CommentBody(lines[i + 1], next);
+
+                var run = Trailing().Match(rest);
+                if (!run.Success)
+                    continue;
+                var docId = Schema.SplitRef(target).DocId;
+                foreach (Capture n in run.Groups[1].Captures)
+                {
+                    if (int.TryParse(n.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+                        found.Add(new BareDecisionNumber(path, i + 1, docId, number, (m.Value + run.Value).Trim()));
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The text of a comment line after its marker, or after a leading <c>*</c>.</summary>
+    private static string CommentBody(string line, int start)
+    {
+        var body = line[start..].TrimStart();
+        foreach (var marker in Markers.Append("*").OrderByDescending(m => m.Length))
+        {
+            if (body.StartsWith(marker, StringComparison.Ordinal))
+                return body[marker.Length..].TrimStart('/', '*', '!', ' ', '\t');
+        }
+
+        return body;
+    }
+
     /// <summary>Where the comment on <paramref name="line"/> starts, or -1 when it has none.</summary>
     private static int CommentStart(string line)
     {
@@ -71,4 +128,11 @@ public static partial class Citations
 
     [GeneratedRegex(@"\[\[([^\[\]\r\n]+)\]\]", RegexOptions.CultureInvariant)]
     private static partial Regex Bracketed();
+
+    // A joiner, then a number that ends at the end of the text, at punctuation, or at another joiner.
+    [GeneratedRegex(@"^(?:\s*(?:,|\+|&|/|\band\b)\s*D?(\d{1,6})(?=\s*(?:$|[,.;:)\]]|\+|&|/|\band\b)))+", RegexOptions.CultureInvariant)]
+    private static partial Regex Trailing();
+
+    [GeneratedRegex(@"^\s*(?:,|\+|&|/|\band)\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex DanglingJoiner();
 }

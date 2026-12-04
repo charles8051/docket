@@ -136,7 +136,15 @@ The scanner reads one line at a time and knows no language's grammar. A string t
 looks like a comment, can still produce a false citation. Keep such files out of `citations`.
 
 A citation is checked as a reference in prose is: `DK010` or `DK011` when it resolves to nothing, and `DK013` when it
-names a superseded decision. The diagnostic is reported on the source file. `--graph` lists every citation that
+names a superseded decision. The diagnostic is reported on the source file.
+
+A decision number written after a citation without brackets, as in `[[payments-adr/D3]] + 7` or `[[payments-adr/D3]],
+4 and 5`, is `DK014`, a warning, when the cited doc has a decision with that number. No tool can follow such a number:
+`why`, `uncited` and permanence see only the bracketed citation. A number counts when it follows the citation's closing
+brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, and ends at the end of the comment, at
+punctuation or at another joiner. A citation that ends its line with only a joiner after it continues on the next
+comment line. `and 2 others`, a date, and a number already cited in brackets on the same line are not reported. The
+subject is the decision the number names. `--graph` lists every citation that
 resolves, with its path and line. A citation records which decision the code means to follow. It does not show that
 the code does so.
 
@@ -167,6 +175,7 @@ leading `/` in a link is relative to the repository root, as on GitHub.
 | `DK011` | error | A `[[ref/DN]]` names no decision in that document |
 | `DK012` | error | A relation or `Superseded-by:` targets nothing that exists |
 | `DK013` | warning | A reference or relation points at a superseded decision |
+| `DK014` | warning | A number written after a citation in code names a decision of the cited doc but is not a citation |
 | `DK020` | error | A relative link points at a file or folder that does not exist |
 | `DK021` | error | A relative link's `#anchor` matches no heading in the target |
 | `DK022` | warning | A relative link climbs above the repository root, so it cannot be checked |
