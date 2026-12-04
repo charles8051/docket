@@ -62,6 +62,13 @@ public sealed class AuditTests
         Pairs()[1].DecisionText.Should().Be("## Decision 3: Jitter\nAdd jitter.");
 
     [Fact]
+    public void A_shorter_fence_inside_a_longer_one_does_not_close_it()
+    {
+        var lines = new[] { "## Decision 1: A", "````md", "```", "## Not a heading", "```", "````", "Tail.", "## Decision 2: B" };
+        Audit.DecisionText(lines, 1).Should().Contain("## Not a heading").And.EndWith("Tail.");
+    }
+
+    [Fact]
     public void Code_window_numbers_lines_and_marks_the_citation() =>
         Pairs()[0].Code.Split('\n').Should().Contain(">> 3: // [[pay-adr/D1]]").And.Contain("   4: Retry(3);");
 
@@ -81,6 +88,8 @@ public sealed class AuditTests
     [InlineData("""{"verdict":"drifted","confidence":0.9,"explanation":"Retries twice."}""", Audit.Agreement.Drifted, 0.9)]
     [InlineData("```json\n{\"verdict\": \"Agrees\", \"confidence\": 1.4, \"explanation\": \"ok\"}\n```", Audit.Agreement.Agrees, 1.0)]
     [InlineData("""{"verdict":"maybe"}""", Audit.Agreement.Unsure, 0.0)]
+    [InlineData("""{"verdict":1,"confidence":"high","explanation":[]}""", Audit.Agreement.Unsure, 0.0)]
+    [InlineData("""[{"verdict":"drifted","confidence":0.5}]""", Audit.Agreement.Drifted, 0.5)]
     public void Reads_the_reply(string reply, Audit.Agreement agreement, double confidence)
     {
         var v = Audit.ParseVerdict(reply);

@@ -78,20 +78,21 @@ public static partial class Audit
             return "";
         var level = HeadingLevel(lines[start]) ?? 6;
         var end = lines.Count;
-        string? fence = null;
+        (char Char, int Length)? fence = null;
         for (var i = start + 1; i < lines.Count; i++)
         {
-            var trimmed = lines[i].TrimStart();
-            if (fence is not null)
+            var m = FenceLine().Match(lines[i]);
+            if (fence is { } open)
             {
-                if (trimmed.StartsWith(fence, StringComparison.Ordinal))
+                // CommonMark: a closing fence uses the opening character, is at least as long, and carries no info string.
+                if (m.Success && m.Groups[1].Value[0] == open.Char && m.Groups[1].Length >= open.Length && m.Groups[2].Value.Trim().Length == 0)
                     fence = null;
                 continue;
             }
 
-            if (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal))
+            if (m.Success && !(m.Groups[1].Value[0] == '`' && m.Groups[2].Value.Contains('`', StringComparison.Ordinal)))
             {
-                fence = trimmed[..3];
+                fence = (m.Groups[1].Value[0], m.Groups[1].Length);
                 continue;
             }
 
@@ -155,7 +156,9 @@ public static partial class Audit
             {
                 using var json = JsonDocument.Parse(text[open..(close + 1)]);
                 var root = json.RootElement;
-                var agreement = (root.TryGetProperty("verdict", out var v) ? v.GetString() : null)?.Trim().ToLowerInvariant() switch
+                if (root.ValueKind != JsonValueKind.Object)
+                    return new Verdict(Agreement.Unsure, 0, $"unreadable reply: {Shorten(text, 200)}");
+                var agreement = (root.TryGetProperty("verdict", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null)?.Trim().ToLowerInvariant() switch
                 {
                     "agrees" => Agreement.Agrees,
                     "drifted" => Agreement.Drifted,
@@ -197,6 +200,9 @@ public static partial class Audit
     }
 
     private static string Shorten(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+
+    [GeneratedRegex(@"^ {0,3}(`{3,}|~{3,})(.*)$", RegexOptions.CultureInvariant)]
+    private static partial Regex FenceLine();
 
     [GeneratedRegex(@"^ {0,3}(#{1,6})(?:\s|$)", RegexOptions.CultureInvariant)]
     private static partial Regex AtxHeading();

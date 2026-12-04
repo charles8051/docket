@@ -11,7 +11,7 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
-    docket audit    [--repo <dir>] --hosted openrouter [--model <id>] [--since <rev>] [--limit <n>] [--drift-only] [<path>...]
+    docket audit    [--repo <dir>] --hosted openrouter [--model <id>] [--since <rev>] [--limit <n|all>] [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -23,7 +23,7 @@ const string Usage = """
       uncited   list the live decisions no code cites; needs `citations` in .docket.json
       audit     ask a model whether the code around each citation still does what the cited decision says. Advisory:
                 exits 0 whatever it finds. Sends decision text and source to the provider, so it runs only with
-                --hosted; the key is read from OPENROUTER_API_KEY
+                --hosted; the key is read from OPENROUTER_API_KEY. Source windows are sent unredacted, secrets included
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -37,7 +37,7 @@ const string Usage = """
       --status               only decisions in docs with this status (repeatable; case is ignored)
       --hosted               audit: the hosted provider to send pairs to; only `openrouter` is known
       --model                audit: the model id (default: ~openai/gpt-luna-latest)
-      --limit                audit: ask about at most this many pairs
+      --limit                audit: ask about at most this many pairs (default: 25; `all` for no cap)
       --drift-only           audit: print only the pairs the model did not call agreeing
 
     Settings live in .docket.json at the repository root.
@@ -64,7 +64,7 @@ var whyPaths = new List<string>();
 var statuses = new List<string>();
 string? hosted = null;
 var model = "~openai/gpt-luna-latest";
-int? limit = null;
+int? limit = 25;
 var driftOnly = false;
 for (var i = 1; i < args.Length; i++)
 {
@@ -103,9 +103,8 @@ for (var i = 1; i < args.Length; i++)
         case "--model" when verb == "audit" && i + 1 < args.Length:
             model = args[++i];
             break;
-        case "--limit" when verb == "audit" && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) && n > 0:
-            limit = n;
-            i++;
+        case "--limit" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || int.TryParse(args[i + 1], out var n) && n > 0):
+            limit = args[++i] == "all" ? null : int.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
             break;
         case "--drift-only" when verb == "audit":
             driftOnly = true;
@@ -217,10 +216,15 @@ try
                 selected = selected.Where(c => changed.Contains(c.Path) || (docOf.GetValueOrDefault(c.Target) is { } docPath && changed.Contains(docPath)));
             }
 
+            // Each pair is one billable request; a default cap keeps a large repository from running up a bill by accident.
             var pairs = Audit.Pairs(graph, selected, Read);
+            var found = pairs.Count;
             if (limit is { } max)
                 pairs = [.. pairs.Take(max)];
-            Console.Error.WriteLine($"docket audit: asking {model} on OpenRouter about {pairs.Count} pair(s)");
+            Console.Error.WriteLine($"docket audit: asking {model} on OpenRouter about {pairs.Count} of {found} pair(s)");
+            if (pairs.Count < found)
+                Console.Error.WriteLine($"docket audit: {found - pairs.Count} pair(s) skipped by --limit; narrow by path or --since, or pass --limit all");
+            Console.Error.WriteLine("docket audit: each request carries the decision text and an unredacted window of source, secrets included");
 
             using var client = new OpenRouter(key, model);
             var verdicts = new Audit.Verdict[pairs.Count];
