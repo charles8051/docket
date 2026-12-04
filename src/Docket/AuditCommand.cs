@@ -110,13 +110,30 @@ internal static class AuditCommand
             var docs = sites.Select(x => all.First(c => c.Decision.Id == x.Citation.Target).Decision.DocId).ToHashSet(StringComparer.Ordinal);
             var candidates = all.Where(c => docs.Contains(c.Decision.DocId)).ToList();
 
-            using var embedder = s.Embed == "openrouter"
-                ? Embedder.OpenRouter(key, s.EmbedModel ?? "mistralai/codestral-embed-2505")
-                : Embedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
+            Embedder embedder;
+            try
+            {
+                embedder = s.Embed == "openrouter"
+                    ? Embedder.OpenRouter(key, s.EmbedModel ?? "mistralai/codestral-embed-2505")
+                    : Embedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or UriFormatException)
+            {
+                return Fail($"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
+            }
+
+            using var _ = embedder;
 
             // Nomic's embedders expect a task prefix on every input: the code asks which decision it carries out.
             var nomic = embedder.Model.Contains("nomic", StringComparison.OrdinalIgnoreCase);
             Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
+            if (s.Embed == "openrouter")
+            {
+                // Every selected citation is embedded, so --limit does not bound this spend; paths and --since do.
+                var chars = candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length);
+                Console.Error.WriteLine($"docket audit: cite: about {chars / 4} tokens of embedding, billed by OpenRouter and not capped by --limit");
+            }
+
             IReadOnlyList<CitationFit.Fit> fits;
             try
             {

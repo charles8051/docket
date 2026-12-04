@@ -141,7 +141,8 @@ names a superseded decision. The diagnostic is reported on the source file.
 A decision number written after a citation without brackets, as in `[[payments-adr/D3]] + 7` or `[[payments-adr/D3]],
 4 and 5`, is `DK014`, a warning, when the cited doc has a decision with that number. No tool can follow such a number:
 `why`, `uncited` and permanence see only the bracketed citation. A number counts when it follows the citation's closing
-brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, and ends at the end of the comment, at a
+brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, is at most six digits (a decision number
+is 0 to 999999, see `DK032`), and ends at the end of the comment, at a
 comment closer (`*/`, `-->`), at one of `, ; . : ) ] } ! ?`, or at another joiner. A `.` or `:` followed by a digit continues the
 number, so `+ 2.5` is not a decision. A citation that ends its line with only a joiner after it continues on the next
 comment line. `and 2 others`, a date, and a number already cited in brackets on the same line are not reported. The
@@ -267,7 +268,9 @@ embedder: `local`, an OpenAI-compatible server on this machine at `--embed-endpo
 Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
 `OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
 spent on `cite` first: by default 25, and the output reports how many were skipped. `--limit <n>` changes the cap and
-`--limit all` removes it. Embedding requests are not capped. Paths narrow the audit to those files, and
+`--limit all` removes it. Embedding requests are not capped: every selected citation is embedded, so with
+`--embed openrouter` the spend grows with the selection, and the run prints its approximate token count first. Paths
+and `--since` bound it. Paths narrow the audit to those files, and
 `--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
 tokens used and the cost OpenRouter reported. The exit code is 0 whatever the verdicts, or 2 when `citations` is not
 set, the key is missing, hosted submission was not allowed, `cite` has no embedder, or the embedder fails.
