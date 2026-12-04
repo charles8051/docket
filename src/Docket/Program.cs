@@ -228,15 +228,19 @@ try
 
             using var client = new OpenRouter(key, model);
             var verdicts = new Audit.Verdict[pairs.Count];
+            var usages = new Usage[pairs.Count];
             await Parallel.ForAsync(0, pairs.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (i, ct) =>
             {
                 try
                 {
-                    verdicts[i] = Audit.ParseVerdict(await client.CompleteAsync(Audit.SystemPrompt, Audit.UserPrompt(pairs[i]), ct));
+                    var (reply, usage) = await client.CompleteAsync(Audit.SystemPrompt, Audit.UserPrompt(pairs[i]), ct);
+                    verdicts[i] = Audit.ParseVerdict(reply);
+                    usages[i] = usage;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
                 {
                     verdicts[i] = new Audit.Verdict(Audit.Agreement.Unsure, 0, $"request failed: {ex.Message}");
+                    usages[i] = new Usage(0, 0, 0);
                 }
             });
 
@@ -251,6 +255,10 @@ try
             var drifted = verdicts.Count(v => v.Agreement == Audit.Agreement.Drifted);
             var unsure = verdicts.Count(v => v.Agreement == Audit.Agreement.Unsure);
             Console.WriteLine($"{pairs.Count} pairs audited by {model} (OpenRouter): {pairs.Count - drifted - unsure} agree, {drifted} drifted, {unsure} unsure");
+            var cost = usages.Sum(u => u.Cost);
+            var perPair = pairs.Count == 0 ? 0 : cost / pairs.Count;
+            Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{usages.Sum(u => u.PromptTokens)} prompt and {usages.Sum(u => u.CompletionTokens)} completion tokens, ${cost:0.0000} (${perPair:0.0000} per pair)"));
             return 0;
         }
 
