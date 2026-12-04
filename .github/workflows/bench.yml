@@ -1,0 +1,23 @@
+name: Bench
+
+# On demand only: each reference solution is a full build and test.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  # Every reference solution of the effectiveness benchmark scores as its folder name says. See bench/README.md.
+  bench-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project bench/Docket.Bench --configuration Release -- verify --bench bench
