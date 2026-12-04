@@ -1,0 +1,275 @@
+using System.Globalization;
+using Docket.Core;
+
+namespace Docket;
+
+/// <summary>
+/// Shell for <c>docket audit</c>. Selects the citations to audit, then runs two checks:
+/// <list type="bullet">
+/// <item><c>cite</c>: embeds the decisions and the citing code, ranks each cited decision against its doc's other
+/// decisions (<see cref="CitationFit"/>), and asks the model which of two decisions the code carries out only for the
+/// citations the embedder placed closer to a sibling. The embedder is the cheap pass over every citation; the model
+/// sees only its hits.</item>
+/// <item><c>drift</c>: asks the model whether the code around each citation does what its decision says.</item>
+/// </list>
+/// The model calls share one budget, <c>--limit</c>, spent on <c>cite</c> first because its questions are targeted.
+/// </summary>
+internal static class AuditCommand
+{
+    public sealed record Settings(
+        string? Hosted,
+        string Model,
+        int? Limit,
+        bool DriftOnly,
+        IReadOnlyList<string> Checks,
+        string? Embed,
+        string? EmbedModel,
+        string EmbedEndpoint,
+        double CiteMargin,
+        long? EmbedLimit
+    );
+
+    private const int Parallelism = 4;
+
+    /// <summary>
+    /// The citations to audit: all of them, those in the named files, and with <paramref name="since"/> those whose
+    /// source file or decision doc changed. Null after printing why, when a path is bad.
+    /// </summary>
+    public static IReadOnlyList<Citation>? Select(
+        DocGraph graph,
+        IReadOnlyList<string> files,
+        Func<string, string> read,
+        IReadOnlyList<string> baseFiles,
+        Func<string, string> readBase,
+        CheckOptions options,
+        string repo,
+        string? since,
+        IReadOnlyList<string> paths,
+        bool ignoresCase)
+    {
+        var selected = graph.Citations.AsEnumerable();
+        if (paths.Count > 0)
+        {
+            var wanted = paths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
+            var selection = Why.Select(wanted, files, ignoresCase);
+            if (selection.Outside is not null || selection.Empty.Count > 0)
+            {
+                Console.Error.WriteLine("docket audit: a path is outside the repository or names no source file");
+                return null;
+            }
+
+            var chosen = selection.Sources.ToHashSet(StringComparer.Ordinal);
+            selected = selected.Where(c => chosen.Contains(c.Path));
+        }
+
+        if (since is not null)
+        {
+            // A pair is touched when its source file changed or the doc holding its decision changed.
+            var now = files.Where(f => options.IsCited(f) || DocketRun.IsMarkdown(f)).ToDictionary(f => f, read, StringComparer.Ordinal);
+            var atBase = baseFiles.ToDictionary(f => f, readBase, StringComparer.Ordinal);
+            var changed = Delta.ChangedSources(now, atBase);
+            var docPaths = graph.Docs.ToDictionary(d => d.Id, d => d.Path, StringComparer.Ordinal);
+            var docOf = graph.Decisions.ToDictionary(d => d.Id, d => docPaths.GetValueOrDefault(d.DocId), StringComparer.Ordinal);
+            selected = selected.Where(c => changed.Contains(c.Path) || (docOf.GetValueOrDefault(c.Target) is { } docPath && changed.Contains(docPath)));
+        }
+
+        return selected.ToList();
+    }
+
+    public static async Task<int> RunAsync(Settings s, DocGraph graph, IReadOnlyList<Citation> selected, CheckOptions options, Func<string, string> read)
+    {
+        if (options.Citations is not { Count: > 0 })
+            return Fail("no code is read for citations; set `citations` in .docket.json");
+
+        // Hosted submission is opt-in per run: decision text and source code leave the machine.
+        if (s.Hosted != "openrouter")
+            return Fail("sends decision text and source code to a hosted model; pass --hosted openrouter to allow it");
+
+        var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        if (string.IsNullOrWhiteSpace(key))
+            return Fail("OPENROUTER_API_KEY is not set");
+
+        var runCite = s.Checks.Contains("cite");
+        var runDrift = s.Checks.Contains("drift");
+        if (runCite && s.Embed is null)
+            return Fail("the cite check needs an embedder; pass --embed local or --embed openrouter");
+
+        Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
+        var budget = s.Limit ?? int.MaxValue;
+        using var client = new OpenRouter(key, s.Model);
+        var usage = new List<Usage>();
+        var embedCost = 0.0;
+
+        // cite: the embedder ranks every selected citation; the model is asked only about the ones it flags.
+        var citeFindings = 0;
+        var citeAsked = 0;
+        var citeFlagged = 0;
+        if (runCite)
+        {
+            var all = CitationFit.Candidates(graph, read);
+            var sites = CitationFit.Sites(selected, all, read);
+            var docs = sites.Select(x => all.First(c => c.Decision.Id == x.Citation.Target).Decision.DocId).ToHashSet(StringComparer.Ordinal);
+            var candidates = all.Where(c => docs.Contains(c.Decision.DocId)).ToList();
+
+            Embedder embedder;
+            try
+            {
+                embedder = s.Embed == "openrouter"
+                    ? Embedder.OpenRouter(key, s.EmbedModel ?? "mistralai/codestral-embed-2505")
+                    : Embedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or UriFormatException)
+            {
+                return Fail($"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
+            }
+
+            using var _ = embedder;
+
+            // Nomic's embedders expect a task prefix on every input: the code asks which decision it carries out.
+            var nomic = embedder.Model.Contains("nomic", StringComparison.OrdinalIgnoreCase);
+            Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
+            if (s.Embed == "openrouter")
+            {
+                // Every selected citation is embedded, so --limit does not bound this spend; --embed-limit does. The
+                // estimate is four characters to a token, checked before anything is sent.
+                var tokens = (candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length)) / 4;
+                if (s.EmbedLimit is { } cap && tokens > cap)
+                    return Fail($"cite: about {tokens} tokens to embed on OpenRouter, over --embed-limit {cap}; narrow by path or --since, or raise --embed-limit");
+                Console.Error.WriteLine($"docket audit: cite: about {tokens} tokens of embedding, billed by OpenRouter");
+            }
+
+            IReadOnlyList<CitationFit.Fit> fits;
+            try
+            {
+                var total = candidates.Count + sites.Count;
+                var reported = 0;
+                var gate = new Lock();
+                void Progress(int done)
+                {
+                    // One line per tenth of the work, so a slow hosted run shows it is moving.
+                    lock (gate)
+                    {
+                        var tenth = done * 10 / total;
+                        if (tenth <= reported)
+                            return;
+                        reported = tenth;
+                        Console.Error.WriteLine($"docket audit: cite: embedded {done} of {total}");
+                    }
+                }
+
+                var (decisionVectors, c1) = await embedder.EmbedAsync([.. candidates.Select(c => (nomic ? "search_document: " : "") + c.Text)], Progress, CancellationToken.None);
+                var (siteVectors, c2) = await embedder.EmbedAsync([.. sites.Select(x => (nomic ? "search_query: " : "") + x.Snippet)], d => Progress(candidates.Count + d), CancellationToken.None);
+                embedCost = c1 + c2;
+                fits = CitationFit.Score(sites, siteVectors, candidates, decisionVectors);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException)
+            {
+                return Fail($"cite: {ex.Message}");
+            }
+
+            var flagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > s.CiteMargin).OrderByDescending(f => f.Margin).ToList();
+            citeFlagged = flagged.Count;
+            var asked = flagged.Take(budget).ToList();
+            budget -= asked.Count;
+            citeAsked = asked.Count;
+            Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {fits.Count} citations sit closer to another decision; asking {s.Model} about {asked.Count}");
+
+            var lines = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (var f in asked)
+                lines.TryAdd(f.Citation.Path, read(f.Citation.Path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r'));
+
+            var verdicts = await Ask(client, asked,
+                f => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(f, Audit.CodeWindow(lines[f.Citation.Path], f.Citation.Line))),
+                Audit.ParseCitationVerdict,
+                msg => new Audit.CitationVerdict(Audit.Follows.Unsure, 0, msg),
+                usage);
+
+            for (var i = 0; i < asked.Count; i++)
+            {
+                if (verdicts[i].Follows != Audit.Follows.Other)
+                    continue;
+                citeFindings++;
+                Console.WriteLine(Audit.RenderCitation(asked[i], verdicts[i]));
+            }
+
+            Console.WriteLine(Count(verdicts.Select(v => v.Follows.ToString().ToLowerInvariant()),
+                $"cite: {citeAsked} of {citeFlagged} flagged citations asked about"));
+            Console.WriteLine();
+        }
+
+        // drift: one question per selected pair, with whatever budget cite left.
+        if (runDrift)
+        {
+            var pairs = Audit.Pairs(graph, selected, read);
+            var found = pairs.Count;
+            pairs = [.. pairs.Take(budget)];
+            Console.Error.WriteLine($"docket audit: drift: asking {s.Model} about {pairs.Count} of {found} pair(s)");
+            if (pairs.Count < found)
+                Console.Error.WriteLine($"docket audit: drift: {found - pairs.Count} pair(s) skipped by --limit; narrow by path or --since, or pass --limit all");
+
+            var verdicts = await Ask(client, pairs,
+                p => (Audit.SystemPrompt, Audit.UserPrompt(p)),
+                Audit.ParseVerdict,
+                msg => new Audit.Verdict(Audit.Agreement.Unsure, 0, msg),
+                usage);
+
+            for (var i = 0; i < pairs.Count; i++)
+            {
+                if (s.DriftOnly && verdicts[i].Agreement == Audit.Agreement.Agrees)
+                    continue;
+                Console.WriteLine(Audit.Render(pairs[i], verdicts[i]));
+            }
+
+            Console.WriteLine(Count(verdicts.Select(v => v.Agreement.ToString().ToLowerInvariant()), $"drift: {pairs.Count} pairs asked about"));
+            Console.WriteLine();
+        }
+
+        var cost = usage.Sum(u => u.Cost) + embedCost;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000} (embedding ${embedCost:0.0000})"));
+        return 0;
+    }
+
+    private static async Task<TVerdict[]> Ask<TItem, TVerdict>(
+        OpenRouter client,
+        IReadOnlyList<TItem> items,
+        Func<TItem, (string System, string User)> prompt,
+        Func<string, TVerdict> parse,
+        Func<string, TVerdict> failed,
+        List<Usage> usage)
+    {
+        var verdicts = new TVerdict[items.Count];
+        var used = new Usage[items.Count];
+        await Parallel.ForAsync(0, items.Count, new ParallelOptions { MaxDegreeOfParallelism = Parallelism }, async (i, ct) =>
+        {
+            try
+            {
+                var (system, user) = prompt(items[i]);
+                var (reply, u) = await client.CompleteAsync(system, user, ct);
+                verdicts[i] = parse(reply);
+                used[i] = u;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                verdicts[i] = failed($"request failed: {ex.Message}");
+                used[i] = new Usage(0, 0, 0);
+            }
+        });
+        usage.AddRange(used);
+        return verdicts;
+    }
+
+    /// <summary>A summary line: the label, then how many answers fell in each bucket.</summary>
+    private static string Count(IEnumerable<string> answers, string label)
+    {
+        var groups = answers.GroupBy(a => a).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}");
+        var parts = string.Join(", ", groups);
+        return parts.Length == 0 ? label : $"{label}: {parts}";
+    }
+
+    private static int Fail(string message)
+    {
+        Console.Error.WriteLine($"docket audit: {message}");
+        return 2;
+    }
+}

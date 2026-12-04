@@ -129,6 +129,7 @@ public static partial class Citations
     [GeneratedRegex(@"\[\[([^\[\]\r\n]+)\]\]", RegexOptions.CultureInvariant)]
     private static partial Regex Bracketed();
 
+    // At most six digits: a decision number is 0 to 999999 (DK032), so a longer number names no decision.
     // A joiner, then a number that ends at the end of the text, at a comment closer, at one of , ; . : ) ] } ! ?, or at
     // another joiner. docs/spec.md lists the same set. A `.` or `:` followed by a digit continues the number (`2.5`, `2:30`), so it is not a decision.
     [GeneratedRegex(@"^(?:\s*(?:,|\+|&|/|\band\b)\s*D?(\d{1,6})(?=\s*(?:$|\*/|-->|[,;)\]}!?]|[.:](?!\d)|\+|&|/|\band\b)))+", RegexOptions.CultureInvariant)]

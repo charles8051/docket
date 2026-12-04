@@ -141,7 +141,8 @@ names a superseded decision. The diagnostic is reported on the source file.
 A decision number written after a citation without brackets, as in `[[payments-adr/D3]] + 7` or `[[payments-adr/D3]],
 4 and 5`, is `DK014`, a warning, when the cited doc has a decision with that number. No tool can follow such a number:
 `why`, `uncited` and permanence see only the bracketed citation. A number counts when it follows the citation's closing
-brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, and ends at the end of the comment, at a
+brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, is at most six digits (a decision number
+is 0 to 999999, see `DK032`), and ends at the end of the comment, at a
 comment closer (`*/`, `-->`), at one of `, ; . : ) ] } ! ?`, or at another joiner. A `.` or `:` followed by a digit continues the
 number, so `+ 2.5` is not a decision. A citation that ends its line with only a joiner after it continues on the next
 comment line. `and 2 others`, a date, and a number already cited in brackets on the same line are not reported. The
@@ -243,6 +244,39 @@ prints a Markdown report with these sections, each left out when empty:
 Paths and ids are code spans and titles are escaped, since a pull-request comment does not resolve relative links. A
 report starts with the line `<!-- docket:delta -->`. With nothing to report, stdout is empty. The exit code is 0, or 2
 when `--since` is missing or names no commit. The report judges nothing: errors are `check`'s job.
+
+## Prose drift audit
+
+`docket audit` is experimental. It audits each citation of a live decision with two checks. A citation of a whole
+doc, of nothing, or of a superseded decision is not audited.
+
+- **`drift`** pairs the citation with the decision's text (its heading to the next heading at the same or a higher
+  level, or the next decision heading) and the 15 lines before and 40 after the citing line. The model answers
+  agrees, drifted or unsure, with a confidence and a sentence of explanation.
+- **`cite`** finds citations that name the wrong decision. An embedding model embeds every live decision in the
+  cited docs and the 3 lines before and 30 after each citation, with the citation markers removed. For each citation,
+  the cited decision is ranked against the other live decisions in its doc by cosine similarity. A decision cited
+  inside the same snippet is not ranked against it. When another decision beats the cited one by more than
+  `--cite-margin` (default 0.05), the model is shown the code and both decisions and asked which one the code carries
+  out: cited, other, both or neither. Only an answer of `other` is reported, as `CITE` with the cited decision and the one that backs the statement. The embedder judges topic,
+  not agreement, so it cannot find drift, and drifted code still ranks its own decision first.
+
+`--check drift` and `--check cite` choose the checks. By default `drift` runs, and `cite` too when `--embed` names an
+embedder: `local`, an OpenAI-compatible server on this machine at `--embed-endpoint` (default
+`http://localhost:1234/v1`, a loopback address only), or `openrouter`. `--embed-model` picks the model.
+
+Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
+`OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
+spent on `cite` first: by default 25, and the output reports how many were skipped. `--limit <n>` changes the cap and
+`--limit all` removes it. `--limit` does not cap embedding: every selected citation is embedded. With
+`--embed openrouter` the run estimates the tokens to embed (four characters to a token) before sending anything, and
+exits 2 when the estimate is over `--embed-limit` (default 1000000; `all` removes it). Paths and `--since` shrink the
+selection. Paths narrow the audit to those files, and
+`--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
+tokens used and the cost OpenRouter reported. The exit code is 0 whatever the verdicts, or 2 when `citations` is not
+set, the key is missing, hosted submission was not allowed, `cite` has no embedder, the embedding estimate is over
+`--embed-limit`, or the embedder fails.
+See [[prose-drift-audit]] for the design.
 
 ## Stability
 

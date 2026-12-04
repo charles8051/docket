@@ -11,6 +11,9 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
+    docket audit    [--repo <dir>] --hosted openrouter [--check drift|cite]... [--model <id>] [--embed local|openrouter]
+                    [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
+                    [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -20,6 +23,11 @@ const string Usage = """
       delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
                 decision; prints nothing when there is nothing to report
       uncited   list the live decisions no code cites; needs `citations` in .docket.json
+      audit     check citations with models. `drift`: ask whether the code around each citation still does what the
+                cited decision says. `cite`: embed the decisions and the citing code, and for each citation whose code
+                sits closer to another decision in the same doc, ask which of the two the code carries out.
+                Advisory: exits 0 whatever it finds. Sends decision text and source to the provider, so it runs only
+                with --hosted; the key is read from OPENROUTER_API_KEY. Source is sent unredacted, secrets included
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -31,13 +39,26 @@ const string Usage = """
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
       --status               only decisions in docs with this status (repeatable; case is ignored)
+      --hosted               audit: the hosted provider to send pairs to; only `openrouter` is known
+      --model                audit: the model id (default: ~openai/gpt-luna-latest)
+      --limit                audit: send at most this many model requests, `cite` first (default: 25; `all` for no cap)
+      --check                audit: run this check (repeatable; default: drift, and cite when --embed is given)
+      --embed                audit: the embedder for `cite`: `local` (an OpenAI-compatible server on this machine) or
+                             `openrouter`
+      --embed-model          audit: the embedding model (default: text-embedding-nomic-embed-text-v1.5 when local,
+                             mistralai/codestral-embed-2505 on OpenRouter)
+      --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
+      --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
+                             `all` for no cap); checked before anything is sent
+      --cite-margin          audit: ask about a citation when another decision beats it by more than this (default: 0.05)
+      --drift-only           audit: print only the pairs the model did not call agreeing
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
-if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited"))
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited" or "audit"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -54,6 +75,16 @@ var verbose = false;
 var write = false;
 var whyPaths = new List<string>();
 var statuses = new List<string>();
+string? hosted = null;
+var model = "~openai/gpt-luna-latest";
+int? limit = 25;
+var driftOnly = false;
+var checks = new List<string>();
+string? embed = null;
+string? embedModel = null;
+var embedEndpoint = "http://localhost:1234/v1";
+var citeMargin = 0.05;
+long? embedLimit = 1_000_000;
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -64,7 +95,7 @@ for (var i = 1; i < args.Length; i++)
         case "--baseline" when verb is "check" or "baseline" && i + 1 < args.Length:
             baselineArg = args[++i];
             break;
-        case "--since" when verb is "check" or "delta" && i + 1 < args.Length:
+        case "--since" when verb is "check" or "delta" or "audit" && i + 1 < args.Length:
             since = args[++i];
             break;
         case "--graph" when verb == "check" && i + 1 < args.Length:
@@ -85,7 +116,38 @@ for (var i = 1; i < args.Length; i++)
         case "--status" when verb == "uncited" && i + 1 < args.Length:
             statuses.Add(args[++i]);
             break;
-        case var path when verb == "why" && !path.StartsWith('-'):
+        case "--hosted" when verb == "audit" && i + 1 < args.Length:
+            hosted = args[++i];
+            break;
+        case "--model" when verb == "audit" && i + 1 < args.Length:
+            model = args[++i];
+            break;
+        case "--limit" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || int.TryParse(args[i + 1], out var n) && n > 0):
+            limit = args[++i] == "all" ? null : int.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
+            break;
+        case "--check" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "drift" or "cite":
+            checks.Add(args[++i]);
+            break;
+        case "--embed" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "local" or "openrouter":
+            embed = args[++i];
+            break;
+        case "--embed-model" when verb == "audit" && i + 1 < args.Length:
+            embedModel = args[++i];
+            break;
+        case "--embed-endpoint" when verb == "audit" && i + 1 < args.Length:
+            embedEndpoint = args[++i];
+            break;
+        case "--embed-limit" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || long.TryParse(args[i + 1], out var el) && el > 0):
+            embedLimit = args[++i] == "all" ? null : long.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
+            break;
+        case "--cite-margin" when verb == "audit" && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mg):
+            citeMargin = mg;
+            i++;
+            break;
+        case "--drift-only" when verb == "audit":
+            driftOnly = true;
+            break;
+        case var path when verb is "why" or "audit" && !path.StartsWith('-'):
             whyPaths.Add(path);
             break;
         default:
@@ -145,6 +207,18 @@ try
 
     switch (verb)
     {
+        case "audit":
+        {
+            var settings = new AuditCommand.Settings(
+                hosted, model, limit, driftOnly,
+                checks.Count > 0 ? [.. checks.Distinct()] : embed is null ? ["drift"] : ["cite", "drift"],
+                embed, embedModel, embedEndpoint, citeMargin, embedLimit);
+            var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
+            if (selected is null)
+                return 2;
+            return await AuditCommand.RunAsync(settings, graph, selected, options, Read);
+        }
+
         case "delta":
         {
             var now = files.Where(options.IsCited).ToDictionary(f => f, Read, StringComparer.Ordinal);
@@ -189,10 +263,7 @@ try
             // A path is relative to the current directory, as a shell user types it. A folder means every file in it.
             var wanted = whyPaths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
 
-            // Whether the volume ignores case is asked of the volume, not the OS.
-            var root = Path.GetFullPath(repo).TrimEnd(Path.DirectorySeparatorChar);
-            var ignoresCase = root.ToUpperInvariant() != root.ToLowerInvariant() && Directory.Exists(root.ToUpperInvariant()) && Directory.Exists(root.ToLowerInvariant());
-            var selection = Why.Select(wanted, files, ignoresCase);
+            var selection = Why.Select(wanted, files, IgnoresCase(repo));
             if (selection.Outside is { } outside)
             {
                 Console.Error.WriteLine($"docket why: `{outside}` is outside the repository");
@@ -333,4 +404,11 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"docket: {ex.Message}");
     return 2;
+}
+
+// Whether the volume ignores case is asked of the volume, not the OS.
+static bool IgnoresCase(string repo)
+{
+    var root = Path.GetFullPath(repo).TrimEnd(Path.DirectorySeparatorChar);
+    return root.ToUpperInvariant() != root.ToLowerInvariant() && Directory.Exists(root.ToUpperInvariant()) && Directory.Exists(root.ToLowerInvariant());
 }
