@@ -38,6 +38,13 @@ jobs:
           global-json-file: global.json
       - run: dotnet run --project bench/Docket.Bench --configuration Release -- verify --bench bench
 
+  # fetch-release.sh against stubbed curl, gh and uname: stdout is only ever a verified binary's path.
+  fetch-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash scripts/test-fetch-release.sh
+
   # The action, run on this repository's own docs, exactly as a consumer runs it.
   dogfood:
     runs-on: ubuntu-latest
