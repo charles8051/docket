@@ -11,6 +11,7 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
+    docket audit    [--repo <dir>] --hosted openrouter [--model <id>] [--since <rev>] [--limit <n>] [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -20,6 +21,9 @@ const string Usage = """
       delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
                 decision; prints nothing when there is nothing to report
       uncited   list the live decisions no code cites; needs `citations` in .docket.json
+      audit     ask a model whether the code around each citation still does what the cited decision says. Advisory:
+                exits 0 whatever it finds. Sends decision text and source to the provider, so it runs only with
+                --hosted; the key is read from OPENROUTER_API_KEY
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -31,13 +35,17 @@ const string Usage = """
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
       --status               only decisions in docs with this status (repeatable; case is ignored)
+      --hosted               audit: the hosted provider to send pairs to; only `openrouter` is known
+      --model                audit: the model id (default: ~openai/gpt-luna-latest)
+      --limit                audit: ask about at most this many pairs
+      --drift-only           audit: print only the pairs the model did not call agreeing
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
-if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited"))
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited" or "audit"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -54,6 +62,10 @@ var verbose = false;
 var write = false;
 var whyPaths = new List<string>();
 var statuses = new List<string>();
+string? hosted = null;
+var model = "~openai/gpt-luna-latest";
+int? limit = null;
+var driftOnly = false;
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -64,7 +76,7 @@ for (var i = 1; i < args.Length; i++)
         case "--baseline" when verb is "check" or "baseline" && i + 1 < args.Length:
             baselineArg = args[++i];
             break;
-        case "--since" when verb is "check" or "delta" && i + 1 < args.Length:
+        case "--since" when verb is "check" or "delta" or "audit" && i + 1 < args.Length:
             since = args[++i];
             break;
         case "--graph" when verb == "check" && i + 1 < args.Length:
@@ -85,7 +97,20 @@ for (var i = 1; i < args.Length; i++)
         case "--status" when verb == "uncited" && i + 1 < args.Length:
             statuses.Add(args[++i]);
             break;
-        case var path when verb == "why" && !path.StartsWith('-'):
+        case "--hosted" when verb == "audit" && i + 1 < args.Length:
+            hosted = args[++i];
+            break;
+        case "--model" when verb == "audit" && i + 1 < args.Length:
+            model = args[++i];
+            break;
+        case "--limit" when verb == "audit" && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) && n > 0:
+            limit = n;
+            i++;
+            break;
+        case "--drift-only" when verb == "audit":
+            driftOnly = true;
+            break;
+        case var path when verb is "why" or "audit" && !path.StartsWith('-'):
             whyPaths.Add(path);
             break;
         default:
@@ -145,6 +170,86 @@ try
 
     switch (verb)
     {
+        case "audit":
+        {
+            if (options.Citations is not { Count: > 0 })
+            {
+                Console.Error.WriteLine("docket audit: no code is read for citations; set `citations` in .docket.json");
+                return 2;
+            }
+
+            // Hosted submission is opt-in per run: the pairs carry decision text and source code off the machine.
+            if (hosted != "openrouter")
+            {
+                Console.Error.WriteLine("docket audit: sends decision text and source code to a hosted model; pass --hosted openrouter to allow it");
+                return 2;
+            }
+
+            var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                Console.Error.WriteLine("docket audit: OPENROUTER_API_KEY is not set");
+                return 2;
+            }
+
+            var selected = graph.Citations.AsEnumerable();
+            if (whyPaths.Count > 0)
+            {
+                var wanted = whyPaths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
+                var selection = Why.Select(wanted, files, IgnoresCase(repo));
+                if (selection.Outside is not null || selection.Empty.Count > 0)
+                {
+                    Console.Error.WriteLine("docket audit: a path is outside the repository or names no source file");
+                    return 2;
+                }
+
+                var chosen = selection.Sources.ToHashSet(StringComparer.Ordinal);
+                selected = selected.Where(c => chosen.Contains(c.Path));
+            }
+
+            if (since is not null)
+            {
+                // A pair is touched when its source file changed or the doc holding its decision changed.
+                var now = files.Where(f => options.IsCited(f) || DocketRun.IsMarkdown(f)).ToDictionary(f => f, Read, StringComparer.Ordinal);
+                var atBase = baseFiles.ToDictionary(f => f, readBase, StringComparer.Ordinal);
+                var changed = Delta.ChangedSources(now, atBase);
+                var docOf = graph.Decisions.ToDictionary(d => d.Id, d => graph.Docs.FirstOrDefault(doc => doc.Id == d.DocId)?.Path, StringComparer.Ordinal);
+                selected = selected.Where(c => changed.Contains(c.Path) || (docOf.GetValueOrDefault(c.Target) is { } docPath && changed.Contains(docPath)));
+            }
+
+            var pairs = Audit.Pairs(graph, selected, Read);
+            if (limit is { } max)
+                pairs = [.. pairs.Take(max)];
+            Console.Error.WriteLine($"docket audit: asking {model} on OpenRouter about {pairs.Count} pair(s)");
+
+            using var client = new OpenRouter(key, model);
+            var verdicts = new Audit.Verdict[pairs.Count];
+            await Parallel.ForAsync(0, pairs.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (i, ct) =>
+            {
+                try
+                {
+                    verdicts[i] = Audit.ParseVerdict(await client.CompleteAsync(Audit.SystemPrompt, Audit.UserPrompt(pairs[i]), ct));
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+                {
+                    verdicts[i] = new Audit.Verdict(Audit.Agreement.Unsure, 0, $"request failed: {ex.Message}");
+                }
+            });
+
+            for (var i = 0; i < pairs.Count; i++)
+            {
+                if (driftOnly && verdicts[i].Agreement == Audit.Agreement.Agrees)
+                    continue;
+                Console.WriteLine(Audit.Render(pairs[i], verdicts[i]));
+            }
+
+            Console.WriteLine();
+            var drifted = verdicts.Count(v => v.Agreement == Audit.Agreement.Drifted);
+            var unsure = verdicts.Count(v => v.Agreement == Audit.Agreement.Unsure);
+            Console.WriteLine($"{pairs.Count} pairs audited by {model} (OpenRouter): {pairs.Count - drifted - unsure} agree, {drifted} drifted, {unsure} unsure");
+            return 0;
+        }
+
         case "delta":
         {
             var now = files.Where(options.IsCited).ToDictionary(f => f, Read, StringComparer.Ordinal);
@@ -189,10 +294,7 @@ try
             // A path is relative to the current directory, as a shell user types it. A folder means every file in it.
             var wanted = whyPaths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
 
-            // Whether the volume ignores case is asked of the volume, not the OS.
-            var root = Path.GetFullPath(repo).TrimEnd(Path.DirectorySeparatorChar);
-            var ignoresCase = root.ToUpperInvariant() != root.ToLowerInvariant() && Directory.Exists(root.ToUpperInvariant()) && Directory.Exists(root.ToLowerInvariant());
-            var selection = Why.Select(wanted, files, ignoresCase);
+            var selection = Why.Select(wanted, files, IgnoresCase(repo));
             if (selection.Outside is { } outside)
             {
                 Console.Error.WriteLine($"docket why: `{outside}` is outside the repository");
@@ -333,4 +435,11 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"docket: {ex.Message}");
     return 2;
+}
+
+// Whether the volume ignores case is asked of the volume, not the OS.
+static bool IgnoresCase(string repo)
+{
+    var root = Path.GetFullPath(repo).TrimEnd(Path.DirectorySeparatorChar);
+    return root.ToUpperInvariant() != root.ToLowerInvariant() && Directory.Exists(root.ToUpperInvariant()) && Directory.Exists(root.ToLowerInvariant());
 }
