@@ -109,7 +109,9 @@ An existing PR review bot can host step 2 as one more persona, fed the pair list
 
 Each pair sends decision text and source code to the model. For a hosted model, that content leaves the
 repository. Hosted submission is therefore off by default. A repository turns it on in its own configuration, naming
-the provider, and only after its owner has accepted that provider's data-use and retention terms. Without that opt-in,
+the provider, and only after its owner has accepted that provider's data-use and retention terms. The minimum is a
+provider that does not train on submissions. Retention beyond that is a risk the owner accepts by opting in. Without
+that opt-in,
 the audit runs against a self-hosted model or does not run. Its output names the model and where it ran.
 
 ## Pilot
@@ -122,8 +124,10 @@ If no threshold separates broken from intact here, stop: the model cannot see ev
 more than that. Planted mutations are easier to see than real drift, and a threshold chosen and judged on the same
 small set overstates how well it works.
 
-**Evaluation.** Collect real drift from git history: commits that changed cited code and were later fixed, or
-decisions reworded after the code moved on. Add an equal number of pairs known to agree. Choose the threshold on the
+**Evaluation.** Collect candidates for real drift from git history: commits that changed cited code and were later
+fixed, or decisions reworded after the code moved on. A later fix may address something else, so a person reviews each
+candidate and labels it drift only if the fix restored agreement with the cited decision. Add an equal number of pairs
+known to agree. Choose the threshold on the
 feasibility set, then measure it once on this held-out set. Report both error rates. The threshold is fit to gate or
 to file issues only if both rates are acceptable on the held-out set.
 
