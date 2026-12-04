@@ -28,16 +28,6 @@ jobs:
       - run: dotnet test Docket.slnx --configuration Release --no-build
       - run: dotnet pack src/Docket/Docket.csproj --configuration Release --no-build --output artifacts
 
-  # Every reference solution of the effectiveness benchmark scores as its folder name says. See bench/README.md.
-  bench-verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: global.json
-      - run: dotnet run --project bench/Docket.Bench --configuration Release -- verify --bench bench
-
   # fetch-release.sh against stubbed curl, gh and uname: stdout is only ever a verified binary's path.
   fetch-release:
     runs-on: ubuntu-latest

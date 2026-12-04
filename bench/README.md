@@ -68,7 +68,7 @@ dotnet run --project bench/Docket.Bench -- prepare --arm B --out <dir>
 
 `verify` copies the fixture for each reference solution, builds it, runs the task's hidden tests with the fixture's
 own, and checks the score matches the folder name. It exits 1 on any mismatch. Each solution is a full build and test,
-so a full run takes a while.
+so a full run takes a while. In CI it runs only on demand, from the `Bench` workflow.
 
 ## Adding a task
 
