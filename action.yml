@@ -37,6 +37,11 @@ runs:
         ref="$(basename "$ACTION_PATH")"
         repo="$(basename "$(dirname "$(dirname "$ACTION_PATH")")")/$(basename "$(dirname "$ACTION_PATH")")"
         bin="$(bash "$ACTION_PATH/scripts/fetch-release.sh" "$repo" "$ref" "$RUNNER_TEMP/docket-release")"
+        # Anything but an executable file builds from source, so stray output can never be run as a command.
+        if [[ -n "$bin" && ! -x "$bin" ]]; then
+          echo "::warning::docket: fetch-release printed something other than an executable; building from source"
+          bin=""
+        fi
         if [[ -n "$bin" ]]; then
           echo "docket: release build for $ref"
         else
