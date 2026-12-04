@@ -41,6 +41,12 @@ public sealed class BareDecisionNumberTests
     [InlineData("// [[pay-adr/D1]]/2", new[] { 2 })]
     [InlineData("/// the [[pay-adr/D1]], [[pay-adr/D3]],\n/// 4 and 15). Pure.", new[] { 4, 15 })]
     [InlineData(" * [[pay-adr/D1]] and\n * 2", new[] { 2 })]
+    [InlineData("/* [[pay-adr/D1]] and\n * 2 */", new[] { 2 })]
+    [InlineData("/* [[pay-adr/D1]] + 2 */", new[] { 2 })]
+    [InlineData("<!-- [[pay-adr/D1]] + 2 -->", new[] { 2 })]
+    [InlineData("// [[pay-adr/D1]] + 2!", new[] { 2 })]
+    [InlineData("// [[pay-adr/D1]] + 2? Maybe.", new[] { 2 })]
+    [InlineData("// [[pay-adr/D1]] + 2.", new[] { 2 })]
     public void A_number_joined_to_a_citation_is_found(string text, int[] expected) =>
         Numbers(text).Should().Equal(expected);
 
@@ -53,6 +59,8 @@ public sealed class BareDecisionNumberTests
     [InlineData("// [[pay-adr]], 2")]
     [InlineData("// [[pay-adr/D1]] retries 3 times")]
     [InlineData("// [[pay-adr/D1]], P-256")]
+    [InlineData("// [[pay-adr/D1]] + 2.5")]
+    [InlineData("// [[pay-adr/D1]], 2:30")]
     [InlineData("// [[pay-adr/D1]],\nvar x = 2;")]
     [InlineData("var s = \"[[pay-adr/D1]], 2\";")]
     public void Other_numbers_are_not_found(string text) => Numbers(text).Should().BeEmpty();

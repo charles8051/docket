@@ -43,7 +43,7 @@ public static partial class Citations
     /// The bare numbers written right after a citation of a decision, joined to it by <c>,</c>, <c>+</c>, <c>&amp;</c>,
     /// <c>/</c> or <c>and</c>: <c>[[doc/D4]] + 15</c>, or <c>[[doc/D3]], 4 and 5</c>. Each reads as a decision of the
     /// cited doc. A citation that ends its line with nothing after it but a joiner continues on the next comment line.
-    /// A number must stand alone: <c>and 2 others</c> or <c>, 2026-08-03</c> is not one. Pure.
+    /// A number must stand alone: <c>and 2 others</c>, <c>, 2026-08-03</c> or <c>+ 2.5</c> is not one. Pure.
     /// </summary>
     public static IReadOnlyList<BareDecisionNumber> BareNumbers(string path, string text)
     {
@@ -129,8 +129,9 @@ public static partial class Citations
     [GeneratedRegex(@"\[\[([^\[\]\r\n]+)\]\]", RegexOptions.CultureInvariant)]
     private static partial Regex Bracketed();
 
-    // A joiner, then a number that ends at the end of the text, at punctuation, or at another joiner.
-    [GeneratedRegex(@"^(?:\s*(?:,|\+|&|/|\band\b)\s*D?(\d{1,6})(?=\s*(?:$|[,.;:)\]]|\+|&|/|\band\b)))+", RegexOptions.CultureInvariant)]
+    // A joiner, then a number that ends at the end of the text, at a comment closer, at punctuation, or at another
+    // joiner. A `.` or `:` followed by a digit continues the number (`2.5`, `2:30`), so it is not a decision.
+    [GeneratedRegex(@"^(?:\s*(?:,|\+|&|/|\band\b)\s*D?(\d{1,6})(?=\s*(?:$|\*/|-->|[,;)\]!?]|[.:](?!\d)|\+|&|/|\band\b)))+", RegexOptions.CultureInvariant)]
     private static partial Regex Trailing();
 
     [GeneratedRegex(@"^\s*(?:,|\+|&|/|\band)\s*$", RegexOptions.CultureInvariant)]

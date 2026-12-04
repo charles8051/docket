@@ -141,8 +141,9 @@ names a superseded decision. The diagnostic is reported on the source file.
 A decision number written after a citation without brackets, as in `[[payments-adr/D3]] + 7` or `[[payments-adr/D3]],
 4 and 5`, is `DK014`, a warning, when the cited doc has a decision with that number. No tool can follow such a number:
 `why`, `uncited` and permanence see only the bracketed citation. A number counts when it follows the citation's closing
-brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, and ends at the end of the comment, at
-punctuation or at another joiner. A citation that ends its line with only a joiner after it continues on the next
+brackets, joined by `,`, `+`, `&`, `/` or `and`, optionally written `D7`, and ends at the end of the comment, at a
+comment closer (`*/`, `-->`), at punctuation or at another joiner. A `.` or `:` followed by a digit continues the
+number, so `+ 2.5` is not a decision. A citation that ends its line with only a joiner after it continues on the next
 comment line. `and 2 others`, a date, and a number already cited in brackets on the same line are not reported. The
 subject is the decision the number names. `--graph` lists every citation that
 resolves, with its path and line. A citation records which decision the code means to follow. It does not show that
