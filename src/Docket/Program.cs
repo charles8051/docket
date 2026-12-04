@@ -11,6 +11,7 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
+    docket fit      [--repo <dir>] [--endpoint <url>] [--embed-model <id>] [--margin <x>] [--top <n>] [--tsv <out>] [<path>...]
     docket audit    [--repo <dir>] --hosted openrouter [--model <id>] [--since <rev>] [--limit <n|all>] [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
@@ -21,6 +22,9 @@ const string Usage = """
       delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
                 decision; prints nothing when there is nothing to report
       uncited   list the live decisions no code cites; needs `citations` in .docket.json
+      fit       rank each cited decision against its doc's other decisions by how close a local embedding model
+                puts it to the citing code, and list the citations whose code is closer to another decision.
+                Experimental and advisory; the endpoint must be on this machine
       audit     ask a model whether the code around each citation still does what the cited decision says. Advisory:
                 exits 0 whatever it finds. Sends decision text and source to the provider, so it runs only with
                 --hosted; the key is read from OPENROUTER_API_KEY. Source windows are sent unredacted, secrets included
@@ -38,6 +42,11 @@ const string Usage = """
       --hosted               audit: the hosted provider to send pairs to; only `openrouter` is known
       --model                audit: the model id (default: ~openai/gpt-luna-latest)
       --limit                audit: ask about at most this many pairs (default: 25; `all` for no cap)
+      --endpoint             fit: an OpenAI-compatible embeddings API on this machine (default: http://localhost:1234/v1)
+      --embed-model          fit: the embedding model (default: text-embedding-nomic-embed-text-v1.5)
+      --margin               fit: list a citation when another decision in its doc beats it by more than this (default: 0)
+      --tsv                  fit: also write every citation's scores as tab-separated values to this path
+      --top                  fit: list at most this many citations, widest margin first (default: 40)
       --drift-only           audit: print only the pairs the model did not call agreeing
 
     Settings live in .docket.json at the repository root.
@@ -45,7 +54,7 @@ const string Usage = """
     Exit codes: 0 no new errors, 1 new errors (or docs skipped by migrate), 2 usage or environment failure.
     """;
 
-if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited" or "audit"))
+if (args.Length == 0 || args[0] is not ("check" or "baseline" or "migrate" or "why" or "delta" or "uncited" or "audit" or "fit"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -66,6 +75,11 @@ string? hosted = null;
 var model = "~openai/gpt-luna-latest";
 int? limit = 25;
 var driftOnly = false;
+var endpoint = "http://localhost:1234/v1";
+var embedModel = "text-embedding-nomic-embed-text-v1.5";
+var margin = 0.0;
+var top = 40;
+string? tsvOut = null;
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -106,10 +120,27 @@ for (var i = 1; i < args.Length; i++)
         case "--limit" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || int.TryParse(args[i + 1], out var n) && n > 0):
             limit = args[++i] == "all" ? null : int.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
             break;
+        case "--endpoint" when verb == "fit" && i + 1 < args.Length:
+            endpoint = args[++i];
+            break;
+        case "--embed-model" when verb == "fit" && i + 1 < args.Length:
+            embedModel = args[++i];
+            break;
+        case "--margin" when verb == "fit" && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mg):
+            margin = mg;
+            i++;
+            break;
+        case "--top" when verb == "fit" && i + 1 < args.Length && int.TryParse(args[i + 1], out var tp) && tp > 0:
+            top = tp;
+            i++;
+            break;
+        case "--tsv" when verb == "fit" && i + 1 < args.Length:
+            tsvOut = args[++i];
+            break;
         case "--drift-only" when verb == "audit":
             driftOnly = true;
             break;
-        case var path when verb is "why" or "audit" && !path.StartsWith('-'):
+        case var path when verb is "why" or "audit" or "fit" && !path.StartsWith('-'):
             whyPaths.Add(path);
             break;
         default:
@@ -169,6 +200,73 @@ try
 
     switch (verb)
     {
+        case "fit":
+        {
+            if (options.Citations is not { Count: > 0 })
+            {
+                Console.Error.WriteLine("docket fit: no code is read for citations; set `citations` in .docket.json");
+                return 2;
+            }
+
+            var cites = graph.Citations.AsEnumerable();
+            if (whyPaths.Count > 0)
+            {
+                var wanted = whyPaths.Select(p => Path.GetRelativePath(repo, Path.GetFullPath(p)).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/')).ToList();
+                var selection = Why.Select(wanted, files, IgnoresCase(repo));
+                if (selection.Outside is not null || selection.Empty.Count > 0)
+                {
+                    Console.Error.WriteLine("docket fit: a path is outside the repository or names no source file");
+                    return 2;
+                }
+
+                var chosen = selection.Sources.ToHashSet(StringComparer.Ordinal);
+                cites = cites.Where(c => chosen.Contains(c.Path));
+            }
+
+            var candidates = CitationFit.Candidates(graph, Read);
+            var sites = CitationFit.Sites(cites, candidates, Read);
+
+            // Nomic's embedders expect a task prefix on every input; the code asks which decision it carries out.
+            var nomic = embedModel.Contains("nomic", StringComparison.OrdinalIgnoreCase);
+            var docPrefix = nomic ? "search_document: " : "";
+            var codePrefix = nomic ? "search_query: " : "";
+
+            IReadOnlyList<float[]> candidateVectors, siteVectors;
+            try
+            {
+                using var embedder = new LocalEmbedder(endpoint, embedModel);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                Console.Error.WriteLine($"docket fit: embedding {candidates.Count} decisions and {sites.Count} citations with {embedModel} at {endpoint}");
+                candidateVectors = await embedder.EmbedAsync([.. candidates.Select(c => docPrefix + c.Text)], null, CancellationToken.None);
+                siteVectors = await embedder.EmbedAsync([.. sites.Select(x => codePrefix + x.Snippet)], null, CancellationToken.None);
+                Console.Error.WriteLine($"docket fit: embedded in {watch.Elapsed.TotalSeconds:0.0}s");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException)
+            {
+                Console.Error.WriteLine($"docket fit: {ex.Message}");
+                return 2;
+            }
+
+            var fits = CitationFit.Score(sites, siteVectors, candidates, candidateVectors);
+            var flagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > margin).OrderByDescending(f => f.Margin).ToList();
+            foreach (var f in flagged.Take(top))
+                Console.WriteLine(CitationFit.Render(f));
+
+            if (tsvOut is not null)
+                File.WriteAllLines(tsvOut, [CitationFit.TsvHeader, .. fits.Select(CitationFit.Tsv)]);
+
+            var withSiblings = fits.Where(f => f.DocSize > 1).ToList();
+            var first = withSiblings.Count(f => f.RankInDoc == 1);
+            var scores = fits.Select(f => f.CitedScore).Order().ToList();
+            var median = scores.Count == 0 ? 0 : scores[scores.Count / 2];
+            Console.WriteLine();
+            Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{fits.Count} citations: {first} of {withSiblings.Count} with siblings rank their cited decision first in its doc; {flagged.Count} have a closer sibling by more than {margin:0.000}"));
+            Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"cited decision first overall: {fits.Count(f => f.RankOverall == 1)}; median cited score {median:0.000}"));
+            return 0;
+        }
+
         case "audit":
         {
             if (options.Citations is not { Count: > 0 })
