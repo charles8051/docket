@@ -268,12 +268,14 @@ embedder: `local`, an OpenAI-compatible server on this machine at `--embed-endpo
 Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
 `OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
 spent on `cite` first: by default 25, and the output reports how many were skipped. `--limit <n>` changes the cap and
-`--limit all` removes it. Embedding requests are not capped: every selected citation is embedded, so with
-`--embed openrouter` the spend grows with the selection, and the run prints its approximate token count first. Paths
-and `--since` bound it. Paths narrow the audit to those files, and
+`--limit all` removes it. `--limit` does not cap embedding: every selected citation is embedded. With
+`--embed openrouter` the run estimates the tokens to embed (four characters to a token) before sending anything, and
+exits 2 when the estimate is over `--embed-limit` (default 1000000; `all` removes it). Paths and `--since` shrink the
+selection. Paths narrow the audit to those files, and
 `--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
 tokens used and the cost OpenRouter reported. The exit code is 0 whatever the verdicts, or 2 when `citations` is not
-set, the key is missing, hosted submission was not allowed, `cite` has no embedder, or the embedder fails.
+set, the key is missing, hosted submission was not allowed, `cite` has no embedder, the embedding estimate is over
+`--embed-limit`, or the embedder fails.
 See [[prose-drift-audit]] for the design.
 
 ## Stability

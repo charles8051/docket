@@ -202,8 +202,8 @@ an embedding model ranks each cited decision against the others in its doc, and 
 citations whose code sits closer to another decision. It is experimental and advisory: it exits 0 whatever the model
 answers. Each model request is billable and carries decision text and an unredacted window of source, so it runs only
 with `--hosted`, reads its key from `OPENROUTER_API_KEY`, and stops after 25 model questions by default. The output
-says how many it skipped. `--limit` does not cap embedding: every selected citation is embedded, which with
-`--embed openrouter` is billed too. Narrow the run with paths or `--since <rev>`, or pass `--limit all`.
+says how many it skipped. Hosted embedding has its own cap, `--embed-limit` (default 1000000 tokens, estimated and
+checked before anything is sent). Narrow the run with paths or `--since <rev>`, or pass `--limit all`.
 
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 

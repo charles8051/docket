@@ -25,7 +25,8 @@ internal static class AuditCommand
         string? Embed,
         string? EmbedModel,
         string EmbedEndpoint,
-        double CiteMargin
+        double CiteMargin,
+        long? EmbedLimit
     );
 
     private const int Parallelism = 4;
@@ -129,9 +130,12 @@ internal static class AuditCommand
             Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
             if (s.Embed == "openrouter")
             {
-                // Every selected citation is embedded, so --limit does not bound this spend; paths and --since do.
-                var chars = candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length);
-                Console.Error.WriteLine($"docket audit: cite: about {chars / 4} tokens of embedding, billed by OpenRouter and not capped by --limit");
+                // Every selected citation is embedded, so --limit does not bound this spend; --embed-limit does. The
+                // estimate is four characters to a token, checked before anything is sent.
+                var tokens = (candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length)) / 4;
+                if (s.EmbedLimit is { } cap && tokens > cap)
+                    return Fail($"cite: about {tokens} tokens to embed on OpenRouter, over --embed-limit {cap}; narrow by path or --since, or raise --embed-limit");
+                Console.Error.WriteLine($"docket audit: cite: about {tokens} tokens of embedding, billed by OpenRouter");
             }
 
             IReadOnlyList<CitationFit.Fit> fits;

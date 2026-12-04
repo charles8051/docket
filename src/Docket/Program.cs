@@ -12,7 +12,7 @@ const string Usage = """
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
     docket audit    [--repo <dir>] --hosted openrouter [--check drift|cite]... [--model <id>] [--embed local|openrouter]
-                    [--embed-model <id>] [--embed-endpoint <url>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
+                    [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
                     [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
@@ -48,6 +48,8 @@ const string Usage = """
       --embed-model          audit: the embedding model (default: text-embedding-nomic-embed-text-v1.5 when local,
                              mistralai/codestral-embed-2505 on OpenRouter)
       --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
+      --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
+                             `all` for no cap); checked before anything is sent
       --cite-margin          audit: ask about a citation when another decision beats it by more than this (default: 0.05)
       --drift-only           audit: print only the pairs the model did not call agreeing
 
@@ -82,6 +84,7 @@ string? embed = null;
 string? embedModel = null;
 var embedEndpoint = "http://localhost:1234/v1";
 var citeMargin = 0.05;
+long? embedLimit = 1_000_000;
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -133,6 +136,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--embed-endpoint" when verb == "audit" && i + 1 < args.Length:
             embedEndpoint = args[++i];
+            break;
+        case "--embed-limit" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || long.TryParse(args[i + 1], out var el) && el > 0):
+            embedLimit = args[++i] == "all" ? null : long.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
             break;
         case "--cite-margin" when verb == "audit" && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mg):
             citeMargin = mg;
@@ -206,7 +212,7 @@ try
             var settings = new AuditCommand.Settings(
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : embed is null ? ["drift"] : ["cite", "drift"],
-                embed, embedModel, embedEndpoint, citeMargin);
+                embed, embedModel, embedEndpoint, citeMargin, embedLimit);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;
