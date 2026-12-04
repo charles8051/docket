@@ -162,6 +162,7 @@ public static partial class CitationFit
         return na == 0 || nb == 0 ? 0 : dot / Math.Sqrt(na * nb);
     }
 
+    /// <summary>The ranking alone, without the model's answer: for a reader tuning the margin.</summary>
     public static string Render(Fit f)
     {
         static string S(double x) => x.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
@@ -169,15 +170,6 @@ public static partial class CitationFit
         var cited = $"\n    cited:   \"{f.Cited.Decision.Title}\"";
         var sibling = f.BestSibling is null ? "" : $"\n    closer:  {f.BestSibling.Decision.Id} ({S(f.BestSiblingScore)}) \"{f.BestSibling.Decision.Title}\"";
         return head + cited + sibling;
-    }
-
-    public const string TsvHeader = "path	line	cited	cited_score	rank_in_doc	doc_size	best_sibling	best_sibling_score	rank_overall	best_overall	best_overall_score";
-
-    public static string Tsv(Fit f)
-    {
-        static string S(double x) => x.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture);
-        return string.Join('	', f.Citation.Path, f.Citation.Line, f.Cited.Decision.Id, S(f.CitedScore), f.RankInDoc, f.DocSize,
-            f.BestSibling?.Decision.Id ?? "", S(f.BestSiblingScore), f.RankOverall, f.BestOverall.Decision.Id, S(f.BestOverallScore));
     }
 
     private static string[] SplitLines(string text) =>

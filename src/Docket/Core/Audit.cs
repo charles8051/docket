@@ -147,34 +147,97 @@ public static partial class Audit
     /// </summary>
     public static Verdict ParseVerdict(string reply)
     {
+        if (JsonRoot(reply) is not { } root)
+            return new Verdict(Agreement.Unsure, 0, $"unreadable reply: {Shorten(reply.Trim(), 200)}");
+        var agreement = (root.TryGetProperty("verdict", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null)?.Trim().ToLowerInvariant() switch
+        {
+            "agrees" => Agreement.Agrees,
+            "drifted" => Agreement.Drifted,
+            _ => Agreement.Unsure,
+        };
+        return new Verdict(agreement, Confidence(root), Explanation(root));
+    }
+
+    /// <summary>Which of two decisions a piece of code carries out, as the model judged it.</summary>
+    public enum Follows { Cited, Other, Both, Neither, Unsure }
+
+    /// <param name="Confidence">The model's stated confidence in <paramref name="Follows"/>, 0 to 1.</param>
+    public sealed record CitationVerdict(Follows Follows, double Confidence, string Explanation);
+
+    public const string CitationSystemPrompt = """
+        You check whether a citation in a source file names the right design decision.
+        You are given a window of a source file, two decisions from the same design document, and which of them the
+        citation names. The citing line is marked with >>. A citation backs the statement it sits in: the sentence or
+        clause of the comment around it, or the code that comment describes. Decide which decision backs that
+        statement. Do not judge what the rest of the file is about.
+        Answer with one JSON object and nothing else:
+        {"follows": "cited" | "other" | "both" | "neither", "confidence": <number 0 to 1>, "explanation": "<one or two sentences>"}
+        "other" means the other decision backs the statement and the cited one does not. "both" means both back it.
+        """;
+
+    /// <summary>The question for a citation the embedder placed closer to a sibling decision than to its own.</summary>
+    public static string CitationUserPrompt(CitationFit.Fit fit, string code) => $"""
+        Code from {fit.Citation.Path}, which cites [[{fit.Cited.Decision.Id}]] on line {fit.Citation.Line}:
+
+        {code}
+
+        Cited decision, {fit.Cited.Decision.Id}:
+
+        {fit.Cited.Text}
+
+        Other decision, {fit.BestSibling?.Decision.Id}:
+
+        {fit.BestSibling?.Text}
+        """;
+
+    /// <summary>Reads the reply to <see cref="CitationUserPrompt"/>. Anything else is <see cref="Follows.Unsure"/>.</summary>
+    public static CitationVerdict ParseCitationVerdict(string reply)
+    {
+        if (JsonRoot(reply) is not { } r)
+            return new CitationVerdict(Follows.Unsure, 0, $"unreadable reply: {Shorten(reply.Trim(), 200)}");
+        var follows = (r.TryGetProperty("follows", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null)?.Trim().ToLowerInvariant() switch
+        {
+            "cited" => Follows.Cited,
+            "other" => Follows.Other,
+            "both" => Follows.Both,
+            "neither" => Follows.Neither,
+            _ => Follows.Unsure,
+        };
+        return new CitationVerdict(follows, Confidence(r), Explanation(r));
+    }
+
+    /// <summary>A citation finding: the decision cited, the one the model says backs the statement instead, and why.</summary>
+    public static string RenderCitation(CitationFit.Fit fit, CitationVerdict verdict)
+    {
+        var conf = verdict.Confidence.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        var line = $"{fit.Citation.Path}:{fit.Citation.Line}: CITE ({conf}) {fit.Cited.Decision.Id} -> {fit.BestSibling?.Decision.Id} \"{fit.BestSibling?.Decision.Title}\"";
+        return verdict.Explanation.Length == 0 ? line : $"{line}\n    {verdict.Explanation}";
+    }
+
+    /// <summary>The first JSON object in a reply, perhaps wrapped in prose or a code fence, or null.</summary>
+    private static JsonElement? JsonRoot(string reply)
+    {
         var text = reply.Trim();
         var open = text.IndexOf('{', StringComparison.Ordinal);
         var close = text.LastIndexOf('}');
-        if (open >= 0 && close > open)
+        if (open < 0 || close <= open)
+            return null;
+        try
         {
-            try
-            {
-                using var json = JsonDocument.Parse(text[open..(close + 1)]);
-                var root = json.RootElement;
-                if (root.ValueKind != JsonValueKind.Object)
-                    return new Verdict(Agreement.Unsure, 0, $"unreadable reply: {Shorten(text, 200)}");
-                var agreement = (root.TryGetProperty("verdict", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null)?.Trim().ToLowerInvariant() switch
-                {
-                    "agrees" => Agreement.Agrees,
-                    "drifted" => Agreement.Drifted,
-                    _ => Agreement.Unsure,
-                };
-                var confidence = root.TryGetProperty("confidence", out var c) && c.ValueKind == JsonValueKind.Number ? Math.Clamp(c.GetDouble(), 0, 1) : 0;
-                var explanation = root.TryGetProperty("explanation", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString()!.Trim() : "";
-                return new Verdict(agreement, confidence, explanation);
-            }
-            catch (JsonException)
-            {
-            }
+            using var json = JsonDocument.Parse(text[open..(close + 1)]);
+            return json.RootElement.ValueKind == JsonValueKind.Object ? json.RootElement.Clone() : null;
         }
-
-        return new Verdict(Agreement.Unsure, 0, $"unreadable reply: {Shorten(text, 200)}");
+        catch (JsonException)
+        {
+            return null;
+        }
     }
+
+    private static double Confidence(JsonElement root) =>
+        root.TryGetProperty("confidence", out var c) && c.ValueKind == JsonValueKind.Number ? Math.Clamp(c.GetDouble(), 0, 1) : 0;
+
+    private static string Explanation(JsonElement root) =>
+        root.TryGetProperty("explanation", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString()!.Trim() : "";
 
     /// <summary>One line per pair, then the explanation indented under it.</summary>
     public static string Render(Pair pair, Verdict verdict)

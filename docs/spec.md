@@ -246,17 +246,31 @@ when `--since` is missing or names no commit. The report judges nothing: errors 
 
 ## Prose drift audit
 
-`docket audit` is experimental. It pairs each citation of a live decision with the decision's text (its heading to
-the next heading at the same or a higher level, or the next decision heading) and the 15 lines before and 40 after the
-citing line. It sends each pair to a hosted model and prints the model's verdict: agrees, drifted or unsure, with a
-confidence and a sentence of explanation. A citation of a whole doc, of nothing, or of a superseded decision is not
-audited.
+`docket audit` is experimental. It audits each citation of a live decision with two checks. A citation of a whole
+doc, of nothing, or of a superseded decision is not audited.
+
+- **`drift`** pairs the citation with the decision's text (its heading to the next heading at the same or a higher
+  level, or the next decision heading) and the 15 lines before and 40 after the citing line. The model answers
+  agrees, drifted or unsure, with a confidence and a sentence of explanation.
+- **`cite`** finds citations that name the wrong decision. An embedding model embeds every live decision in the
+  cited docs and the 3 lines before and 30 after each citation, with the citation markers removed. For each citation,
+  the cited decision is ranked against the other live decisions in its doc by cosine similarity. A decision cited
+  inside the same snippet is not ranked against it. When another decision beats the cited one by more than
+  `--cite-margin` (default 0.05), the model is shown the code and both decisions and asked which one the code carries
+  out: cited, other, both or neither. Only an answer of `other` is reported, as `CITE` with the cited decision and the one that backs the statement. The embedder judges topic,
+  not agreement, so it cannot find drift, and drifted code still ranks its own decision first.
+
+`--check drift` and `--check cite` choose the checks. By default `drift` runs, and `cite` too when `--embed` names an
+embedder: `local`, an OpenAI-compatible server on this machine at `--embed-endpoint` (default
+`http://localhost:1234/v1`, a loopback address only), or `openrouter`. `--embed-model` picks the model.
 
 Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
-`OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. By default at most 25 pairs are
-sent, and the output reports how many were skipped. `--limit <n>` changes the cap and `--limit all` removes it. Paths
-narrow the audit to those files, and `--since <rev>` to pairs whose source file or decision doc changed. The exit code
-is 0 whatever the verdicts, or 2 when `citations` is not set, the key is missing, or hosted submission was not allowed.
+`OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
+spent on `cite` first: by default 25, and the output reports how many were skipped. `--limit <n>` changes the cap and
+`--limit all` removes it. Embedding requests are not capped. Paths narrow the audit to those files, and
+`--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
+tokens used and the cost OpenRouter reported. The exit code is 0 whatever the verdicts, or 2 when `citations` is not
+set, the key is missing, hosted submission was not allowed, `cite` has no embedder, or the embedder fails.
 See [[prose-drift-audit]] for the design.
 
 ## Stability
