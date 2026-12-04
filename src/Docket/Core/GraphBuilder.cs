@@ -6,11 +6,13 @@ namespace Docket.Core;
 public static partial class GraphBuilder
 {
     /// <param name="citations">Citations found in source files, in path and line order. None by default.</param>
+    /// <param name="bareNumbers">Bare numbers written after citations in source files. None by default.</param>
     public static DocGraph Build(
         IReadOnlyList<ParsedDoc> docs,
         IReadOnlySet<string> knownFiles,
         CheckOptions options,
-        IReadOnlyList<Citation>? citations = null
+        IReadOnlyList<Citation>? citations = null,
+        IReadOnlyList<BareDecisionNumber>? bareNumbers = null
     )
     {
         var diagnostics = new List<Diagnostic>();
@@ -105,6 +107,18 @@ public static partial class GraphBuilder
         // A citation is checked like a [[ref]] in prose: it names a doc or a decision that exists, and a superseded one
         // is a warning that names the successor.
         var resolved = (citations ?? []).Where(c => resolver.Check(c.Target, c.Path, c.Line, diagnostics, unknownDocCode: "DK010")).ToList();
+
+        // A number after a citation that names a decision of the cited doc reads as a reference no tool can follow:
+        // `why`, `uncited` and permanence never see it. A number that names no decision there is something else.
+        var citedOnLine = resolved.Select(c => (c.Path, c.Line, c.Target)).ToHashSet();
+        foreach (var bare in bareNumbers ?? [])
+        {
+            var id = $"{bare.DocId}/D{bare.Number}";
+            if (!decisionsById.ContainsKey(id) || citedOnLine.Contains((bare.Path, bare.Line, id)))
+                continue;
+            diagnostics.Add(new Diagnostic("DK014", Severity.Warning, bare.Path, bare.Line, id,
+                $"`{bare.Number}` in `{bare.Text}` reads as decision {bare.Number} of {bare.DocId} but is not a citation; write [[{id}]]"));
+        }
 
         var ordered = diagnostics
             .OrderBy(d => d.Path, StringComparer.Ordinal)
