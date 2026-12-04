@@ -17,7 +17,9 @@ The files stay the source of truth. The graph is generated from them on every ru
   frontmatter. Citing a superseded decision is a warning.
 - **Citations in code.** With `citations` set in `.docket.json`, a `// [[payments-adr/D3]]` comment in source must
   resolve too, and citing a superseded decision is a warning. `--graph` lists every citation, so you can see which
-  code cites which decision. A citation records intent. It does not prove the code does what the decision says.
+  code cites which decision. A citation records intent. It does not prove the code does what the decision says. A
+  decision number written after a citation without brackets, as in `[[payments-adr/D3]] + 7`, is a warning: write
+  `[[payments-adr/D7]]` so the citation can be followed.
 - **Permanence.** With `--since <rev>`, a decision that existed there may not be deleted unless it was already
   superseded, and may not be renumbered. A doc's `id` may not change. Rewording is fine: git keeps the old text, so
   decision records do not have to be append-only. A decision in a doc whose type may not hold decisions (`DK031`) is

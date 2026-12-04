@@ -16,12 +16,14 @@ public static class DocketRun
             .Order(StringComparer.Ordinal)
             .Select(path => DocParser.Parse(new SourceDoc(path, read(path))))
             .ToList();
-        var citations = repoFiles
+        var sources = repoFiles
             .Where(options.IsCited)
             .Order(StringComparer.Ordinal)
-            .SelectMany(path => Citations.Scan(path, read(path)))
+            .Select(path => (Path: path, Text: read(path)))
             .ToList();
-        return GraphBuilder.Build(docs, known, options, citations);
+        var citations = sources.SelectMany(s => Citations.Scan(s.Path, s.Text)).ToList();
+        var bareNumbers = sources.SelectMany(s => Citations.BareNumbers(s.Path, s.Text)).ToList();
+        return GraphBuilder.Build(docs, known, options, citations, bareNumbers);
     }
 
     public static bool IsMarkdown(string path) => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);

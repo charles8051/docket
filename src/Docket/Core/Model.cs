@@ -98,6 +98,12 @@ public sealed record DecisionNode(string Id, string DocId, int Number, string? S
 /// <summary>A <c>[[ref]]</c> in a comment in a source file. <see cref="Target"/> resolves: one that does not is a diagnostic.</summary>
 public sealed record Citation(string Path, int Line, string Target);
 
+/// <summary>
+/// A bare number written after a citation in the same comment, as in <c>[[doc/D4]] + 15</c>: it reads as decision
+/// <see cref="Number"/> of <see cref="DocId"/> but is not a citation. <see cref="Line"/> is the citation's line.
+/// </summary>
+public sealed record BareDecisionNumber(string Path, int Line, string DocId, int Number, string Text);
+
 /// <summary>An edge. <see cref="Kind"/> is <c>link</c>, <c>ref</c>, or <c>relation:&lt;name&gt;</c>.</summary>
 public sealed record Edge(string From, string To, string Kind);
 
