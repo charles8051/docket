@@ -129,9 +129,9 @@ public static partial class Citations
     [GeneratedRegex(@"\[\[([^\[\]\r\n]+)\]\]", RegexOptions.CultureInvariant)]
     private static partial Regex Bracketed();
 
-    // A joiner, then a number that ends at the end of the text, at a comment closer, at punctuation, or at another
-    // joiner. A `.` or `:` followed by a digit continues the number (`2.5`, `2:30`), so it is not a decision.
-    [GeneratedRegex(@"^(?:\s*(?:,|\+|&|/|\band\b)\s*D?(\d{1,6})(?=\s*(?:$|\*/|-->|[,;)\]!?]|[.:](?!\d)|\+|&|/|\band\b)))+", RegexOptions.CultureInvariant)]
+    // A joiner, then a number that ends at the end of the text, at a comment closer, at one of , ; . : ) ] } ! ?, or at
+    // another joiner. docs/spec.md lists the same set. A `.` or `:` followed by a digit continues the number (`2.5`, `2:30`), so it is not a decision.
+    [GeneratedRegex(@"^(?:\s*(?:,|\+|&|/|\band\b)\s*D?(\d{1,6})(?=\s*(?:$|\*/|-->|[,;)\]}!?]|[.:](?!\d)|\+|&|/|\band\b)))+", RegexOptions.CultureInvariant)]
     private static partial Regex Trailing();
 
     [GeneratedRegex(@"^\s*(?:,|\+|&|/|\band)\s*$", RegexOptions.CultureInvariant)]

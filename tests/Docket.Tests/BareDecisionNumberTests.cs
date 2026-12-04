@@ -45,6 +45,7 @@ public sealed class BareDecisionNumberTests
     [InlineData("/* [[pay-adr/D1]] + 2 */", new[] { 2 })]
     [InlineData("<!-- [[pay-adr/D1]] + 2 -->", new[] { 2 })]
     [InlineData("// [[pay-adr/D1]] + 2!", new[] { 2 })]
+    [InlineData("// {[[pay-adr/D1]] + 2}", new[] { 2 })]
     [InlineData("// [[pay-adr/D1]] + 2? Maybe.", new[] { 2 })]
     [InlineData("// [[pay-adr/D1]] + 2.", new[] { 2 })]
     public void A_number_joined_to_a_citation_is_found(string text, int[] expected) =>
