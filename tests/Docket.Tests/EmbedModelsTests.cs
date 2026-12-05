@@ -1,0 +1,66 @@
+using Docket.Core;
+using FluentAssertions;
+
+namespace Docket.Tests;
+
+/// <summary>The local embedder catalog and input prefixes. Pure.</summary>
+public sealed class EmbedModelsTests
+{
+    [Fact]
+    public void The_default_model_is_catalogued() =>
+        EmbedModels.Find(EmbedModels.Default).Should().NotBeNull();
+
+    [Fact]
+    public void Lookup_ignores_case() =>
+        EmbedModels.Find("CodeRankEmbed")!.Name.Should().Be("coderankembed");
+
+    [Fact]
+    public void An_unknown_model_is_not_found() =>
+        EmbedModels.Find("no-such-model").Should().BeNull();
+
+    [Fact]
+    public void Every_file_is_pinned_to_a_revision_and_a_hash()
+    {
+        foreach (var model in EmbedModels.Catalog)
+        {
+            model.Files.Select(f => f.Name).Should().BeEquivalentTo(["model.onnx", "vocab.txt"]);
+            foreach (var file in model.Files)
+            {
+                file.Url.Should().StartWith("https://huggingface.co/").And.Contain("/resolve/").And.NotContain("/resolve/main/");
+                file.Sha256.Should().MatchRegex("^[0-9a-f]{64}$");
+                file.Size.Should().BePositive();
+            }
+
+            model.Files.Single(f => f.Name == "model.onnx").Url.Should().Contain(model.Revision);
+        }
+    }
+
+    [Fact]
+    public void CodeRankEmbed_prefixes_the_decision_as_its_query() =>
+        EmbedModels.PrefixesFor("coderankembed-fp32").Should().Be(
+            new EmbedModels.Prefixes("Represent this query for searching relevant code: ", ""));
+
+    [Fact]
+    public void Nomic_text_models_prefix_both_sides() =>
+        EmbedModels.PrefixesFor("text-embedding-nomic-embed-text-v1.5").Should().Be(
+            new EmbedModels.Prefixes("search_document: ", "search_query: "));
+
+    [Fact]
+    public void Other_models_get_no_prefix() =>
+        EmbedModels.PrefixesFor("mistralai/codestral-embed-2505").Should().Be(new EmbedModels.Prefixes("", ""));
+
+    [Fact]
+    public void A_model_is_cached_under_its_name_and_revision()
+    {
+        var model = EmbedModels.Find(EmbedModels.Default)!;
+        ModelCache.Directory(model).Should().EndWith(Path.Combine(model.Name, model.Revision[..12]));
+    }
+
+    [Fact]
+    public void A_model_with_no_files_on_disk_is_not_present()
+    {
+        var missing = new EmbedModels.Model("never-downloaded", "0000000000000000", "MIT",
+            [new("model.onnx", "https://huggingface.co/x/resolve/0000000000000000/model.onnx", new string('0', 64), 1)], 8);
+        ModelCache.IsPresent(missing).Should().BeFalse();
+    }
+}

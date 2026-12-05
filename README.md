@@ -197,13 +197,15 @@ whose report becomes empty keeps its comment, rewritten to say so.
 in `.docket.json`. In `--graph` output, each doc and decision lists the citations that name it under `citedBy`.
 
 `docket audit --hosted openrouter` asks a model whether the code around each citation still does what the cited
-decision says. With `--embed local` or `--embed openrouter` it also looks for citations that name the wrong decision:
+decision says. With `--embed onnx`, `--embed local` or `--embed openrouter` it also looks for citations that name the wrong decision:
 an embedding model ranks each cited decision against the others in its doc, and the model is asked only about the
 citations whose code sits closer to another decision. It is experimental and advisory: it exits 0 whatever the model
 answers. Each model request is billable and carries decision text and an unredacted window of source, so it runs only
 with `--hosted`, reads its key from `OPENROUTER_API_KEY`, and stops after 25 model questions by default. The output
 says how many it skipped. Hosted embedding has its own cap, `--embed-limit` (default 1000000 tokens, estimated and
-checked before anything is sent). Narrow the run with paths or `--since <rev>`, or pass `--limit all`.
+checked before anything is sent). `--embed onnx` runs CodeRankEmbed in-process and sends no embedding text anywhere;
+the first run needs `--download-model` to fetch the 139 MB model into the per-user cache. Narrow the run with paths
+or `--since <rev>`, or pass `--limit all`.
 
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 

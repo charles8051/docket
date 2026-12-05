@@ -1,0 +1,168 @@
+using System.Security.Cryptography;
+using Docket.Core;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using Microsoft.ML.Tokenizers;
+
+namespace Docket;
+
+/// <summary>
+/// Shell: runs a catalogued BERT-family embedder on this machine with ONNX Runtime. Nothing it embeds leaves the
+/// machine. The vector is the classification token's final hidden state, scaled to unit length.
+/// </summary>
+internal sealed class OnnxEmbedder : IEmbedder
+{
+    private const int Batch = 16;
+
+    private readonly InferenceSession session;
+    private readonly BertTokenizer tokenizer;
+    private readonly int maxTokens;
+    private readonly bool wantsTypeIds;
+
+    private OnnxEmbedder(EmbedModels.Model model, string dir)
+    {
+        session = new InferenceSession(Path.Combine(dir, "model.onnx"));
+        tokenizer = BertTokenizer.Create(Path.Combine(dir, "vocab.txt"), new BertOptions { LowerCaseBeforeTokenization = true });
+        maxTokens = model.MaxTokens;
+        wantsTypeIds = session.InputMetadata.ContainsKey("token_type_ids");
+        Model = model.Name;
+        Where = "this machine";
+    }
+
+    public string Model { get; }
+
+    public string Where { get; }
+
+    /// <summary>Opens a model from the cache. Fails when its files are missing; see <see cref="ModelCache"/>.</summary>
+    public static OnnxEmbedder Open(EmbedModels.Model model) => new(model, ModelCache.Directory(model));
+
+    public Task<(IReadOnlyList<float[]> Vectors, double Cost)> EmbedAsync(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct) =>
+        Task.Run(() => Embed(texts, progress, ct), ct);
+
+    private (IReadOnlyList<float[]>, double) Embed(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct)
+    {
+        var ids = texts.Select(Encode).ToArray();
+        var vectors = new float[texts.Count][];
+        // Texts of like length share a batch, so little of each batch is padding.
+        var order = Enumerable.Range(0, texts.Count).OrderBy(i => ids[i].Length).ToArray();
+        for (var start = 0; start < order.Length; start += Batch)
+        {
+            ct.ThrowIfCancellationRequested();
+            var batch = order.Skip(start).Take(Batch).ToArray();
+            var output = Run(batch.Select(i => ids[i]).ToArray());
+            for (var b = 0; b < batch.Length; b++)
+                vectors[batch[b]] = output[b];
+            progress?.Invoke(start + batch.Length);
+        }
+
+        return (vectors, 0);
+    }
+
+    private long[] Encode(string text)
+    {
+        var body = tokenizer.EncodeToIds(text, maxTokens - 2, addSpecialTokens: false, out _, out _);
+        return [tokenizer.ClassificationTokenId, .. body.Select(i => (long)i), tokenizer.SeparatorTokenId];
+    }
+
+    private float[][] Run(long[][] batch)
+    {
+        var width = batch.Max(b => b.Length);
+        var shape = new[] { batch.Length, width };
+        var inputIds = new DenseTensor<long>(shape);
+        var mask = new DenseTensor<long>(shape);
+        for (var b = 0; b < batch.Length; b++)
+            for (var t = 0; t < width; t++)
+            {
+                inputIds[b, t] = t < batch[b].Length ? batch[b][t] : tokenizer.PaddingTokenId;
+                mask[b, t] = t < batch[b].Length ? 1 : 0;
+            }
+
+        var inputs = new List<NamedOnnxValue>
+        {
+            NamedOnnxValue.CreateFromTensor("input_ids", inputIds),
+            NamedOnnxValue.CreateFromTensor("attention_mask", mask),
+        };
+        if (wantsTypeIds)
+            inputs.Add(NamedOnnxValue.CreateFromTensor("token_type_ids", new DenseTensor<long>(shape)));
+
+        using var results = session.Run(inputs);
+        var hidden = results[0].AsTensor<float>();
+        var dims = hidden.Dimensions;
+        var size = dims[^1];
+        var vectors = new float[batch.Length][];
+        for (var b = 0; b < batch.Length; b++)
+        {
+            var v = new float[size];
+            for (var k = 0; k < size; k++)
+                // A model that already pools returns [batch, dim]; otherwise the classification token is position 0.
+                v[k] = dims.Length == 2 ? hidden[b, k] : hidden[b, 0, k];
+            var norm = MathF.Sqrt(v.Sum(x => x * x));
+            if (norm > 0)
+                for (var k = 0; k < size; k++)
+                    v[k] /= norm;
+            vectors[b] = v;
+        }
+
+        return vectors;
+    }
+
+    public void Dispose() => session.Dispose();
+}
+
+/// <summary>
+/// Shell: where catalogued models live on this machine, and fetching them. A model is downloaded only when the caller
+/// asks, and a file is kept only when its SHA-256 matches the catalog.
+/// </summary>
+internal static class ModelCache
+{
+    /// <summary><c>DOCKET_MODEL_CACHE</c> when set; otherwise the per-user cache directory.</summary>
+    public static string Root()
+    {
+        if (Environment.GetEnvironmentVariable("DOCKET_MODEL_CACHE") is { Length: > 0 } custom)
+            return custom;
+        if (OperatingSystem.IsWindows())
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "docket", "models");
+        var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        var cache = xdg is { Length: > 0 } ? xdg : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+        return Path.Combine(cache, "docket", "models");
+    }
+
+    public static string Directory(EmbedModels.Model model) => Path.Combine(Root(), model.Name, model.Revision[..12]);
+
+    /// <summary>Files are present with the catalogued sizes. The hash is checked once, when the file is fetched.</summary>
+    public static bool IsPresent(EmbedModels.Model model) =>
+        model.Files.All(f => new FileInfo(Path.Combine(Directory(model), f.Name)) is { Exists: true } i && i.Length == f.Size);
+
+    public static async Task DownloadAsync(EmbedModels.Model model, Action<string> log, CancellationToken ct)
+    {
+        var dir = Directory(model);
+        System.IO.Directory.CreateDirectory(dir);
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        foreach (var file in model.Files)
+        {
+            var target = Path.Combine(dir, file.Name);
+            if (new FileInfo(target) is { Exists: true } existing && existing.Length == file.Size)
+                continue;
+            log($"downloading {file.Name} ({file.Size / 1_000_000.0:0.0} MB) from {new Uri(file.Url).Host}");
+            var part = target + ".part";
+            using (var response = await http.GetAsync(file.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                response.EnsureSuccessStatusCode();
+                await using var source = await response.Content.ReadAsStreamAsync(ct);
+                await using var sink = File.Create(part);
+                await source.CopyToAsync(sink, ct);
+            }
+
+            string hash;
+            await using (var written = File.OpenRead(part))
+                hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(written, ct));
+            if (hash != file.Sha256)
+            {
+                File.Delete(part);
+                throw new InvalidOperationException($"{file.Name} has SHA-256 {hash}, not the pinned {file.Sha256}; nothing was kept");
+            }
+
+            File.Move(part, target, overwrite: true);
+        }
+    }
+}

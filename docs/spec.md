@@ -262,8 +262,22 @@ doc, of nothing, or of a superseded decision is not audited.
   not agreement, so it cannot find drift, and drifted code still ranks its own decision first.
 
 `--check drift` and `--check cite` choose the checks. By default `drift` runs, and `cite` too when `--embed` names an
-embedder: `local`, an OpenAI-compatible server on this machine at `--embed-endpoint` (default
-`http://localhost:1234/v1`, a loopback address only), or `openrouter`. `--embed-model` picks the model.
+embedder: `onnx`, `local` or `openrouter`. `--embed-model` picks the model.
+
+- **`onnx`** runs a catalogued model inside docket with ONNX Runtime. The default and only model family is
+  `coderankembed`, nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. Each
+  catalog entry pins a repository revision and the SHA-256 of every file. The model lives in the per-user cache
+  (`%LOCALAPPDATA%\docket\models` on Windows, `$XDG_CACHE_HOME/docket/models` or `~/.cache/docket/models`
+  elsewhere; `DOCKET_MODEL_CACHE` overrides both). A missing model is fetched only with `--download-model`; without
+  it the run exits 2 and names the size and source. A downloaded file whose hash differs is deleted and the run
+  exits 2. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
+  the model budget goes to citations that are right.
+- **`local`** is an OpenAI-compatible server on this machine at `--embed-endpoint` (default
+  `http://localhost:1234/v1`, a loopback address only).
+- **`openrouter`** embeds through OpenRouter (default `mistralai/codestral-embed-2505`).
+
+Each model gets the input prefixes it was trained with. CodeRankEmbed takes its query prefix on the decision and none
+on the code. Nomic's text embedders take `search_document:` on the decision and `search_query:` on the code.
 
 Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
 `OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
@@ -275,7 +289,7 @@ selection. Paths narrow the audit to those files, and
 `--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
 tokens used and the cost OpenRouter reported. The exit code is 0 whatever the verdicts, or 2 when `citations` is not
 set, the key is missing, hosted submission was not allowed, `cite` has no embedder, the embedding estimate is over
-`--embed-limit`, or the embedder fails.
+`--embed-limit`, the onnx model is missing or fails its hash, or the embedder fails.
 See [[prose-drift-audit]] for the design.
 
 ## Stability

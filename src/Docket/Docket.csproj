@@ -29,5 +29,8 @@
     <PackageReference Include="Markdig" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="MinVer" PrivateAssets="All" />
+    <!-- The shell's local embedder (audit, embed onnx). The core never sees a model, only vectors. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" />
   </ItemGroup>
 </Project>
