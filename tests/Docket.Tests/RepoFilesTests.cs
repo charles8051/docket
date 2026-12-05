@@ -48,7 +48,12 @@ public sealed class RepoFilesTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.Combine(_repo, "docs", "out"));
+            // A junction is removed as a directory; a dangling symbolic link on Unix only as a file.
+            var link = Path.Combine(_repo, "docs", "out");
+            if (OperatingSystem.IsWindows())
+                Directory.Delete(link);
+            else
+                File.Delete(link);
             if (Directory.Exists(outside))
                 Directory.Delete(outside);
         }
