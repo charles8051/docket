@@ -172,6 +172,14 @@ public static partial class CitationFit
         return head + cited + sibling;
     }
 
+    /// <summary>One line for a flagged citation, without a model's answer: the decision cited, the sibling the code sits
+    /// closer to, and how much closer.</summary>
+    public static string RenderFlag(Fit f) =>
+        f.BestSibling is null
+            ? $"{f.Citation.Path}:{f.Citation.Line}: cites {f.Cited.Decision.Id}"
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{f.Citation.Path}:{f.Citation.Line}: CLOSER (+{f.Margin:0.000}) {f.Cited.Decision.Id} -> {f.BestSibling.Decision.Id} \"{f.BestSibling.Decision.Title}\"");
+
     private static string[] SplitLines(string text) =>
         (text.StartsWith('﻿') ? text[1..] : text).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r');
 

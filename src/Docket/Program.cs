@@ -11,9 +11,9 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
-    docket audit    [--repo <dir>] --hosted openrouter [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
+    docket audit    [--repo <dir>] [--hosted openrouter] [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
                     [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
-                    [--download-model] [--drift-only] [<path>...]
+                    [--download-model] [--install-gpu] [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -23,11 +23,12 @@ const string Usage = """
       delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
                 decision; prints nothing when there is nothing to report
       uncited   list the live decisions no code cites; needs `citations` in .docket.json
-      audit     check citations with models. `drift`: ask whether the code around each citation still does what the
-                cited decision says. `cite`: embed the decisions and the citing code, and for each citation whose code
-                sits closer to another decision in the same doc, ask which of the two the code carries out.
-                Advisory: exits 0 whatever it finds. Sends decision text and source to the provider, so it runs only
-                with --hosted; the key is read from OPENROUTER_API_KEY. Source is sent unredacted, secrets included
+      audit     check citations with models. `cite`: embed the decisions and the citing code on this machine and list
+                each citation whose code sits closer to another decision in the same doc; with --hosted, a model is
+                asked which of the two the code carries out. `drift` (needs --hosted): ask whether the code around
+                each citation still does what the cited decision says. Advisory: exits 0 whatever it finds.
+                --hosted sends decision text and source, unredacted and secrets included, to the provider; the key
+                is read from OPENROUTER_API_KEY
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -39,19 +40,21 @@ const string Usage = """
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
       --status               only decisions in docs with this status (repeatable; case is ignored)
-      --hosted               audit: the hosted provider to send pairs to; only `openrouter` is known
+      --hosted               audit: let a hosted model judge; only `openrouter` is known (default: nothing leaves the machine)
       --model                audit: the model id (default: ~openai/gpt-luna-latest)
       --limit                audit: send at most this many model requests, `cite` first (default: 25; `all` for no cap)
-      --check                audit: run this check (repeatable; default: drift, and cite when --embed is given)
-      --embed                audit: the embedder for `cite`: `onnx` (a catalogued model run in-process), `local` (an
-                             OpenAI-compatible server on this machine) or `openrouter`
+      --check                audit: run this check (repeatable; default: cite, and drift too with --hosted)
+      --embed                audit: the embedder for `cite`: `onnx` (default; a catalogued model run in-process),
+                             `local` (an OpenAI-compatible server on this machine) or `openrouter` (needs --hosted)
       --embed-model          audit: the embedding model (default: coderankembed for onnx,
                              text-embedding-nomic-embed-text-v1.5 when local, mistralai/codestral-embed-2505 on OpenRouter)
       --download-model       audit: fetch the onnx model into the per-user cache if it is missing, checking its SHA-256
+      --install-gpu          audit, Windows: have Windows ML install the GPU providers it certifies for this machine
+                             (machine-wide; NVIDIA's is about 270 MB)
       --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
       --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
                              `all` for no cap); checked before anything is sent
-      --cite-margin          audit: ask about a citation when another decision beats it by more than this (default: 0.05)
+      --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.05)
       --drift-only           audit: print only the pairs the model did not call agreeing
 
     Settings live in .docket.json at the repository root.
@@ -81,6 +84,7 @@ var model = "~openai/gpt-luna-latest";
 int? limit = 25;
 var driftOnly = false;
 var downloadModel = false;
+var installGpu = false;
 var checks = new List<string>();
 string? embed = null;
 string? embedModel = null;
@@ -152,6 +156,9 @@ for (var i = 1; i < args.Length; i++)
         case "--download-model" when verb == "audit":
             downloadModel = true;
             break;
+        case "--install-gpu" when verb == "audit":
+            installGpu = true;
+            break;
         case var path when verb is "why" or "audit" && !path.StartsWith('-'):
             whyPaths.Add(path);
             break;
@@ -216,8 +223,8 @@ try
         {
             var settings = new AuditCommand.Settings(
                 hosted, model, limit, driftOnly,
-                checks.Count > 0 ? [.. checks.Distinct()] : embed is null ? ["drift"] : ["cite", "drift"],
-                embed, embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel);
+                checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
+                embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;

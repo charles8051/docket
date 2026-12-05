@@ -22,6 +22,12 @@ public static class EmbedModels
 
     public const string Default = "coderankembed";
 
+    /// <summary>The default when a GPU provider is registered. GPU providers such as TensorRT-RTX cannot run the int8
+    /// export's dynamically quantized operators and leave the whole graph on the CPU, so the GPU gets fp32.</summary>
+    public const string GpuDefault = "coderankembed-fp32";
+
+    public static string DefaultFor(bool gpu) => gpu ? GpuDefault : Default;
+
     private const string Vocab = "https://huggingface.co/nomic-ai/CodeRankEmbed/resolve/3c4b60807d71f79b43f3c4363786d9493691f8b1/vocab.txt";
     private const string VocabSha = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3";
 

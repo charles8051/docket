@@ -21,12 +21,50 @@ internal sealed class OnnxEmbedder : IEmbedder
 
     private OnnxEmbedder(EmbedModels.Model model, string dir)
     {
-        session = new InferenceSession(Path.Combine(dir, "model.onnx"));
+        (session, var policy) = OpenSession(Path.Combine(dir, "model.onnx"));
         tokenizer = BertTokenizer.Create(Path.Combine(dir, "vocab.txt"), new BertOptions { LowerCaseBeforeTokenization = true });
         maxTokens = model.MaxTokens;
         wantsTypeIds = session.InputMetadata.ContainsKey("token_type_ids");
         Model = model.Name;
-        Where = "this machine";
+        // ONNX Runtime does not say which provider a policy chose, so the output names the choices, not the pick.
+        Where = policy ? $"this machine, choosing among {Devices()}" : "this machine, CPU";
+    }
+
+    /// <summary>
+    /// Lets ONNX Runtime place the model, preferring a GPU. It picks among the execution providers this build carries
+    /// and those <see cref="GpuProviders"/> registered; with none for a GPU, the policy settles on the CPU. A session
+    /// the policy cannot open is opened again with the defaults, which run on the CPU.
+    /// </summary>
+    /// <returns>The session, and whether it opened under the policy rather than on the CPU defaults.</returns>
+    private static (InferenceSession Session, bool Policy) OpenSession(string path)
+    {
+        _ = GpuProviders.Registered;
+        try
+        {
+            // GPU providers warn about shape profiles they build for themselves; only errors reach the run's output.
+            using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
+            options.SetEpSelectionPolicy(ExecutionProviderDevicePolicy.PREFER_GPU);
+            return (new InferenceSession(path, options), true);
+        }
+        catch (OnnxRuntimeException)
+        {
+            using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
+            return (new InferenceSession(path, options), false);
+        }
+    }
+
+    /// <summary>The execution providers and devices the policy could choose from, for the run's output.</summary>
+    private static string Devices()
+    {
+        try
+        {
+            var devices = OrtEnv.Instance().GetEpDevices().Select(d => $"{d.EpName} ({d.HardwareDevice.Type})").Distinct().ToList();
+            return devices.Count > 0 ? string.Join(", ", devices) : "CPU";
+        }
+        catch (OnnxRuntimeException)
+        {
+            return "CPU";
+        }
     }
 
     public string Model { get; }

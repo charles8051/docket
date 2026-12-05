@@ -79,6 +79,17 @@ public sealed class CitationFitTests
     }
 
     [Fact]
+    public void A_flag_names_the_cited_decision_the_closer_sibling_and_the_margin()
+    {
+        var (candidates, sites) = Build();
+        float[] Vec(string id) => id switch { "pay-adr/D1" => [1, 0, 0], "pay-adr/D3" => [0, 1, 0], _ => [0, 0, 1] };
+        var siteVectors = sites.Select(s => s.Citation.Target == "pay-adr/D1" ? new float[] { 0.2f, 1, 0 } : new float[] { 0, 0, 1 }).ToList();
+        var pay = CitationFit.Score(sites, siteVectors, candidates, candidates.Select(c => Vec(c.Decision.Id)).ToList())
+            .Single(f => f.Cited.Decision.Id == "pay-adr/D1");
+        CitationFit.RenderFlag(pay).Should().MatchRegex(@"^src/a\.cs:2: CLOSER \(\+0\.\d{3}\) pay-adr/D1 -> pay-adr/D3 ""Decision 3: Jitter""$");
+    }
+
+    [Fact]
     public void A_decision_cited_in_the_same_snippet_is_not_ranked_against_it()
     {
         var (candidates, _) = Build();
