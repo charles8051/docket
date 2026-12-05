@@ -13,7 +13,8 @@ const string Usage = """
     docket uncited  [--repo <dir>] [--status <status>]...
     docket audit    [--repo <dir>] [--hosted openrouter] [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
                     [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
-                    [--download-model] [--install-gpu] [--drift-only] [<path>...]
+                    [--download-model] [--install-gpu] [--drift-only] [--review <path:line>|all]... [--note <why>] [--by <name>]
+                    [--prune] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -56,6 +57,12 @@ const string Usage = """
                              `all` for no cap); checked before anything is sent
       --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.05)
       --drift-only           audit: print only the pairs the model did not call agreeing
+      --review               audit: record the finding this run reported at <path:line> as reviewed, so later runs do not
+                             report it while its code and decisions are unchanged (repeatable; `all` for every finding).
+                             Needs `reviewed` in .docket.json
+      --note                 audit: the reason, written above each entry --review adds
+      --by                   audit: who reviewed it, written into each entry (default: human)
+      --prune                audit: remove reviewed entries that no longer match a finding
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
@@ -85,6 +92,10 @@ int? limit = 25;
 var driftOnly = false;
 var downloadModel = false;
 var installGpu = false;
+var review = new List<string>();
+string? note = null;
+var by = "human";
+var prune = false;
 var checks = new List<string>();
 string? embed = null;
 string? embedModel = null;
@@ -159,6 +170,18 @@ for (var i = 1; i < args.Length; i++)
         case "--install-gpu" when verb == "audit":
             installGpu = true;
             break;
+        case "--review" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || args[i + 1].Contains(':', StringComparison.Ordinal)):
+            review.Add(args[++i]);
+            break;
+        case "--note" when verb == "audit" && i + 1 < args.Length:
+            note = args[++i];
+            break;
+        case "--by" when verb == "audit" && i + 1 < args.Length && args[i + 1].Trim().Length > 0:
+            by = args[++i].Trim();
+            break;
+        case "--prune" when verb == "audit":
+            prune = true;
+            break;
         case var path when verb is "why" or "audit" && !path.StartsWith('-'):
             whyPaths.Add(path);
             break;
@@ -224,7 +247,8 @@ try
             var settings = new AuditCommand.Settings(
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
-                embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu);
+                embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu,
+                config.Reviewed is null ? null : Path.Combine(repo, config.Reviewed), config.Reviewed, review, note, by, prune);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;

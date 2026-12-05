@@ -305,6 +305,12 @@ estimate is over
 `--embed-limit`, the onnx model is missing or fails its hash, or the embedder fails.
 See [[prose-drift-audit]] for the design.
 
+A finding someone has read and kept can be recorded as reviewed, so later runs do not report it. `reviewed` in
+`.docket.json` names the file. `--review <path:line>` (or `all`) records the findings the run reported at that citation,
+with `--note` as the reason and `--by` as the reviewer. Each entry names the finding without a line number and hashes
+the code window and the decision text the check read, so it stops matching when either changes. `--prune` removes
+entries that no longer match. See [[audit-reviews]].
+
 ## Stability
 
 Consumers pin a release, so an upgrade should not turn a green repository red:
@@ -328,6 +334,7 @@ Consumers pin a release, so an upgrade should not turn a green repository red:
 | `typeRules` | `{ "path", "type" }` entries, tried in order before the default type convention. Each type must be one the repo has |
 | `types` | The repo's document types, as `{ "name": { "decisions": true } }`. Declaring them replaces the default list. `decisions` defaults to `false` |
 | `citations` | Paths whose source files are read for citations of decisions (see Citations in code). Without it, none are |
+| `reviewed` | The file of reviewed audit findings, relative to the repository root (see Prose drift audit) |
 
 A `path` ending in `/` is a folder prefix. Anything else is an exact path.
 
@@ -388,4 +395,3 @@ result and sets the exit code.
 - Generated views: an index, backlinks and an HTML wiki built from the graph.
 - Images, PDFs and other binary files as graph nodes. Today they are only checked as link targets.
 - References across repositories.
-- Recording reviewed audit findings, so a run reports only new ones. See [[audit-reviews]].

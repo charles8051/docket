@@ -12,7 +12,8 @@ namespace Docket.Core;
 ///   "frontmatterExempt": [ { "path": ".claude/", "reason": "..." } ],
 ///   "typeRules": [ { "path": "handbook/", "type": "guide" } ],
 ///   "types": { "adr": { "decisions": true }, "guide": {} },
-///   "citations": [ "src/", "tests/" ]
+///   "citations": [ "src/", "tests/" ],
+///   "reviewed": ".docket-reviewed.txt"
 /// }
 /// </code>
 /// </summary>
@@ -22,7 +23,8 @@ public sealed record DocketConfig(
     IReadOnlyList<DocketConfig.Exemption> FrontmatterExempt,
     IReadOnlyList<TypeRule> TypeRules,
     IReadOnlyDictionary<string, TypeSpec>? Types = null,
-    IReadOnlyList<string>? Citations = null
+    IReadOnlyList<string>? Citations = null,
+    string? Reviewed = null
 )
 {
     public const string FileName = ".docket.json";
@@ -95,7 +97,8 @@ public sealed record DocketConfig(
         }
 
         var baseline = string.IsNullOrWhiteSpace(raw?.Baseline) ? null : raw!.Baseline;
-        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types, citations);
+        var reviewed = string.IsNullOrWhiteSpace(raw?.Reviewed) ? null : raw!.Reviewed;
+        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types, citations, reviewed);
     }
 
     private sealed record Raw(
@@ -104,7 +107,8 @@ public sealed record DocketConfig(
         List<RawExemption>? FrontmatterExempt,
         List<RawRule>? TypeRules,
         Dictionary<string, RawType?>? Types,
-        List<string?>? Citations
+        List<string?>? Citations,
+        string? Reviewed
     );
 
     private sealed record RawType(bool? Decisions);
