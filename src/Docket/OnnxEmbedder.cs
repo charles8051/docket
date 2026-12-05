@@ -21,12 +21,45 @@ internal sealed class OnnxEmbedder : IEmbedder
 
     private OnnxEmbedder(EmbedModels.Model model, string dir)
     {
-        session = new InferenceSession(Path.Combine(dir, "model.onnx"));
+        session = OpenSession(Path.Combine(dir, "model.onnx"));
         tokenizer = BertTokenizer.Create(Path.Combine(dir, "vocab.txt"), new BertOptions { LowerCaseBeforeTokenization = true });
         maxTokens = model.MaxTokens;
         wantsTypeIds = session.InputMetadata.ContainsKey("token_type_ids");
         Model = model.Name;
-        Where = "this machine";
+        Where = $"this machine: {Devices()}";
+    }
+
+    /// <summary>
+    /// Lets ONNX Runtime place the model, preferring a GPU. It picks only among the execution providers this build
+    /// carries, so the GPU it can use depends on the platform; elsewhere the policy settles on the CPU. A session the
+    /// policy cannot open is opened again with the defaults, which run on the CPU.
+    /// </summary>
+    private static InferenceSession OpenSession(string path)
+    {
+        try
+        {
+            using var options = new SessionOptions();
+            options.SetEpSelectionPolicy(ExecutionProviderDevicePolicy.PREFER_GPU);
+            return new InferenceSession(path, options);
+        }
+        catch (OnnxRuntimeException)
+        {
+            return new InferenceSession(path);
+        }
+    }
+
+    /// <summary>The execution providers and devices ONNX Runtime can choose from, for the run's output.</summary>
+    private static string Devices()
+    {
+        try
+        {
+            var devices = OrtEnv.Instance().GetEpDevices().Select(d => $"{d.EpName} ({d.HardwareDevice.Type})").Distinct().ToList();
+            return devices.Count > 0 ? string.Join(", ", devices) : "CPU";
+        }
+        catch (OnnxRuntimeException)
+        {
+            return "CPU";
+        }
     }
 
     public string Model { get; }
