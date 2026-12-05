@@ -268,9 +268,9 @@ embedder: `onnx`, `local` or `openrouter`. `--embed-model` picks the model.
   `coderankembed`, nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. Each
   catalog entry pins a repository revision and the SHA-256 of every file. The model lives in the per-user cache
   (`%LOCALAPPDATA%\docket\models` on Windows, `$XDG_CACHE_HOME/docket/models` or `~/.cache/docket/models`
-  elsewhere; `DOCKET_MODEL_CACHE` overrides both). A missing model is fetched only with `--download-model`; without
-  it the run exits 2 and names the size and source. A downloaded file whose hash differs is deleted and the run
-  exits 2. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
+  elsewhere; `DOCKET_MODEL_CACHE` overrides both). Every run hashes the cached files before loading them. A file
+  that is missing or does not match is fetched only with `--download-model`; without it the run exits 2 and names
+  the size and source. A downloaded file whose hash differs is deleted and the run exits 2. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
   the model budget goes to citations that are right.
 - **`local`** is an OpenAI-compatible server on this machine at `--embed-endpoint` (default
   `http://localhost:1234/v1`, a loopback address only).

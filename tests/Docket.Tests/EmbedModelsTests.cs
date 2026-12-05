@@ -57,10 +57,10 @@ public sealed class EmbedModelsTests
     }
 
     [Fact]
-    public void A_model_with_no_files_on_disk_is_not_present()
+    public async Task A_model_with_no_files_on_disk_is_unverified()
     {
         var missing = new EmbedModels.Model("never-downloaded", "0000000000000000", "MIT",
             [new("model.onnx", "https://huggingface.co/x/resolve/0000000000000000/model.onnx", new string('0', 64), 1)], 8);
-        ModelCache.IsPresent(missing).Should().BeFalse();
+        (await ModelCache.UnverifiedAsync(missing, CancellationToken.None)).Should().ContainSingle();
     }
 }

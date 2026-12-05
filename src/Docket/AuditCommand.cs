@@ -118,15 +118,25 @@ internal static class AuditCommand
                 var name = s.EmbedModel ?? EmbedModels.Default;
                 if (EmbedModels.Find(name) is not { } model)
                     return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
-                if (!ModelCache.IsPresent(model))
+                IReadOnlyList<EmbedModels.File> unverified;
+                try
+                {
+                    unverified = await ModelCache.UnverifiedAsync(model, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return Fail($"cite: {model.Name} could not be read: {ex.Message}");
+                }
+
+                if (unverified.Count > 0)
                 {
                     if (!s.DownloadModel)
-                        return Fail($"cite: {model.Name} is not in {ModelCache.Directory(model)}; pass --download-model to fetch it ({model.Size / 1_000_000} MB from huggingface.co, {model.License} licence)");
+                        return Fail($"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)");
                     try
                     {
-                        await ModelCache.DownloadAsync(model, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
+                        await ModelCache.DownloadAsync(model, unverified, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
                     }
-                    catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException)
                     {
                         return Fail($"cite: download of {model.Name} failed: {ex.Message}");
                     }

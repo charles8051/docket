@@ -33,7 +33,7 @@ internal sealed class OnnxEmbedder : IEmbedder
 
     public string Where { get; }
 
-    /// <summary>Opens a model from the cache. Fails when its files are missing; see <see cref="ModelCache"/>.</summary>
+    /// <summary>Opens a model from the cache. Call <see cref="ModelCache.UnverifiedAsync"/> first.</summary>
     public static OnnxEmbedder Open(EmbedModels.Model model) => new(model, ModelCache.Directory(model));
 
     public Task<(IReadOnlyList<float[]> Vectors, double Cost)> EmbedAsync(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct) =>
@@ -111,7 +111,7 @@ internal sealed class OnnxEmbedder : IEmbedder
 
 /// <summary>
 /// Shell: where catalogued models live on this machine, and fetching them. A model is downloaded only when the caller
-/// asks, and a file is kept only when its SHA-256 matches the catalog.
+/// asks. A file is used and kept only when its SHA-256 matches the catalog, checked on every run.
 /// </summary>
 internal static class ModelCache
 {
@@ -129,20 +129,30 @@ internal static class ModelCache
 
     public static string Directory(EmbedModels.Model model) => Path.Combine(Root(), model.Name, model.Revision[..12]);
 
-    /// <summary>Files are present with the catalogued sizes. The hash is checked once, when the file is fetched.</summary>
-    public static bool IsPresent(EmbedModels.Model model) =>
-        model.Files.All(f => new FileInfo(Path.Combine(Directory(model), f.Name)) is { Exists: true } i && i.Length == f.Size);
+    /// <summary>The files that are missing or whose SHA-256 differs from the catalog. Empty means the model may be
+    /// loaded. A cached file is hashed here on every run, so one changed in place is never loaded.</summary>
+    public static async Task<IReadOnlyList<EmbedModels.File>> UnverifiedAsync(EmbedModels.Model model, CancellationToken ct)
+    {
+        var bad = new List<EmbedModels.File>();
+        foreach (var file in model.Files)
+        {
+            var path = Path.Combine(Directory(model), file.Name);
+            if (new FileInfo(path) is not { Exists: true } info || info.Length != file.Size || await HashAsync(path, ct) != file.Sha256)
+                bad.Add(file);
+        }
 
-    public static async Task DownloadAsync(EmbedModels.Model model, Action<string> log, CancellationToken ct)
+        return bad;
+    }
+
+    /// <summary>Fetches each given file, replacing what is cached. A download whose hash differs is deleted.</summary>
+    public static async Task DownloadAsync(EmbedModels.Model model, IEnumerable<EmbedModels.File> files, Action<string> log, CancellationToken ct)
     {
         var dir = Directory(model);
         System.IO.Directory.CreateDirectory(dir);
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-        foreach (var file in model.Files)
+        foreach (var file in files)
         {
             var target = Path.Combine(dir, file.Name);
-            if (new FileInfo(target) is { Exists: true } existing && existing.Length == file.Size)
-                continue;
             log($"downloading {file.Name} ({file.Size / 1_000_000.0:0.0} MB) from {new Uri(file.Url).Host}");
             var part = target + ".part";
             using (var response = await http.GetAsync(file.Url, HttpCompletionOption.ResponseHeadersRead, ct))
@@ -153,9 +163,7 @@ internal static class ModelCache
                 await source.CopyToAsync(sink, ct);
             }
 
-            string hash;
-            await using (var written = File.OpenRead(part))
-                hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(written, ct));
+            var hash = await HashAsync(part, ct);
             if (hash != file.Sha256)
             {
                 File.Delete(part);
@@ -164,5 +172,11 @@ internal static class ModelCache
 
             File.Move(part, target, overwrite: true);
         }
+    }
+
+    private static async Task<string> HashAsync(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
     }
 }
