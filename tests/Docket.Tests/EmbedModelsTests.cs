@@ -11,6 +11,14 @@ public sealed class EmbedModelsTests
         EmbedModels.Find(EmbedModels.Default).Should().NotBeNull();
 
     [Fact]
+    public void A_GPU_gets_the_full_precision_model()
+    {
+        EmbedModels.DefaultFor(gpu: true).Should().Be("coderankembed-fp32");
+        EmbedModels.DefaultFor(gpu: false).Should().Be(EmbedModels.Default);
+        EmbedModels.Find(EmbedModels.GpuDefault).Should().NotBeNull();
+    }
+
+    [Fact]
     public void Lookup_ignores_case() =>
         EmbedModels.Find("CodeRankEmbed")!.Name.Should().Be("coderankembed");
 

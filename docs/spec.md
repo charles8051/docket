@@ -273,8 +273,11 @@ doc, of nothing, or of a superseded decision is not audited.
   elsewhere; `DOCKET_MODEL_CACHE` overrides both). Every run hashes the cached files before loading them. A file
   that is missing or does not match is fetched only with `--download-model`; without it the run exits 2 and names
   the size and source. A downloaded file whose hash differs is deleted and the run exits 2. The session asks ONNX Runtime
-  to prefer a GPU, and ONNX Runtime picks among the execution providers the shipped package carries. The output names
-  those choices, since ONNX Runtime does not report its pick. A session that cannot open under that policy opens on
+  to prefer a GPU, and ONNX Runtime picks among the execution providers the shipped package carries. On Windows,
+  docket also registers the GPU providers Windows ML has installed on the machine: NVIDIA's TensorRT-RTX, found by
+  its package family. docket does not install them; any app that uses Windows ML can. With one registered, the
+  default model is `coderankembed-fp32`, because TensorRT-RTX cannot run the int8 export's quantized operators. The
+  output names the providers ONNX Runtime could choose from, since it does not report its pick. A session that cannot open under that policy opens on
   the CPU, and the output says so. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
   the model budget goes to citations that are right.
 - **`local`** is an OpenAI-compatible server on this machine at `--embed-endpoint` (default

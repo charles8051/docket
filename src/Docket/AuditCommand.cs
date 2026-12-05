@@ -119,7 +119,7 @@ internal static class AuditCommand
             IEmbedder embedder;
             if (s.Embed == "onnx")
             {
-                var name = s.EmbedModel ?? EmbedModels.Default;
+                var name = s.EmbedModel ?? EmbedModels.DefaultFor(GpuProviders.Registered.Count > 0);
                 if (EmbedModels.Find(name) is not { } model)
                     return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
                 IReadOnlyList<EmbedModels.File> unverified;

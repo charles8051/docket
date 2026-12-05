@@ -10,6 +10,8 @@
     <ToolCommandName>docket</ToolCommandName>
     <!-- Runs on a newer major runtime when the net10.0 one is missing, so a machine with only .NET 11 needs no extra install. -->
     <RollForward>Major</RollForward>
+    <!-- LibraryImport for the Win32 package lookup in GpuProviders. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackageId>Docket</PackageId>
     <Description>Stable document and decision IDs for markdown docs, with a reference linter and a CI ratchet.</Description>
     <RepositoryUrl>https://github.com/charles8051/docket</RepositoryUrl>

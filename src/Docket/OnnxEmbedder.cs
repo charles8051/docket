@@ -31,22 +31,25 @@ internal sealed class OnnxEmbedder : IEmbedder
     }
 
     /// <summary>
-    /// Lets ONNX Runtime place the model, preferring a GPU. It picks only among the execution providers this build
-    /// carries, so the GPU it can use depends on the platform; elsewhere the policy settles on the CPU. A session the
-    /// policy cannot open is opened again with the defaults, which run on the CPU.
+    /// Lets ONNX Runtime place the model, preferring a GPU. It picks among the execution providers this build carries
+    /// and those <see cref="GpuProviders"/> registered; with none for a GPU, the policy settles on the CPU. A session
+    /// the policy cannot open is opened again with the defaults, which run on the CPU.
     /// </summary>
     /// <returns>The session, and whether it opened under the policy rather than on the CPU defaults.</returns>
     private static (InferenceSession Session, bool Policy) OpenSession(string path)
     {
+        _ = GpuProviders.Registered;
         try
         {
-            using var options = new SessionOptions();
+            // GPU providers warn about shape profiles they build for themselves; only errors reach the run's output.
+            using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
             options.SetEpSelectionPolicy(ExecutionProviderDevicePolicy.PREFER_GPU);
             return (new InferenceSession(path, options), true);
         }
         catch (OnnxRuntimeException)
         {
-            return (new InferenceSession(path), false);
+            using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
+            return (new InferenceSession(path, options), false);
         }
     }
 
