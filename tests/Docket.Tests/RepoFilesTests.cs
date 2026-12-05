@@ -26,6 +26,54 @@ public sealed class RepoFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_written_path_through_a_link_is_refused()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), "docket-outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(_repo, "docs"));
+            LinkDirectory(Path.Combine(_repo, "docs", "out"), outside);
+
+            RepoFiles.WritablePath(_repo, "docs/reviewed.txt").Should().Be(Path.Combine(_repo, "docs", "reviewed.txt"));
+            var through = () => RepoFiles.WritablePath(_repo, "docs/out/reviewed.txt");
+            through.Should().Throw<IOException>().WithMessage("*link*");
+
+            // The same link with its target gone still points outside.
+            Directory.Delete(outside);
+            var dangling = () => RepoFiles.WritablePath(_repo, "docs/out/reviewed.txt");
+            dangling.Should().Throw<IOException>().WithMessage("*link*");
+            var atLink = () => RepoFiles.WritablePath(_repo, "docs/out");
+            atLink.Should().Throw<IOException>().WithMessage("*link*");
+        }
+        finally
+        {
+            // A junction is removed as a directory; a dangling symbolic link on Unix only as a file.
+            var link = Path.Combine(_repo, "docs", "out");
+            if (OperatingSystem.IsWindows())
+                Directory.Delete(link);
+            else
+                File.Delete(link);
+            if (Directory.Exists(outside))
+                Directory.Delete(outside);
+        }
+    }
+
+    // A junction on Windows, which needs no privilege; a symbolic link elsewhere.
+    private static void LinkDirectory(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var p = Process.Start(new ProcessStartInfo("cmd", ["/c", "mklink", "/J", link, target]) { RedirectStandardOutput = true })!;
+        p.WaitForExit();
+        p.ExitCode.Should().Be(0);
+    }
+
+    [Fact]
     public void A_non_ascii_path_is_listed_and_read_at_a_revision()
     {
         Write("docs/café.md", "# Café\n");

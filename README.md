@@ -202,6 +202,12 @@ leaves the machine. The first run needs `--download-model` to fetch the 139 MB m
 Windows with NVIDIA's TensorRT-RTX provider installed through Windows ML, it runs on the GPU with the 548 MB fp32
 model instead. `--install-gpu` has Windows ML install that provider, machine-wide, on a machine that supports it.
 
+Most flags are citations a reader would keep. Whoever reads them, usually the agent that ran the audit, fixes the
+wrong ones and records the rest: with `reviewed` set in `.docket.json`,
+`docket audit <file> --review <path:line> --by <name> --note "<why>"` writes an entry that hides that finding until
+its code or either decision changes. `--review all` marks every current finding as read, and `--prune` drops entries
+that no longer match.
+
 `docket audit --hosted openrouter` adds a model. It is asked only about the citations the ranking flagged, and also
 whether the code around each citation still does what the cited decision says. It is experimental and advisory: it
 exits 0 whatever the model answers. Each model request is billable and carries decision text and an unredacted

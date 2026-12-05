@@ -40,6 +40,18 @@ public static partial class Citations
     }
 
     /// <summary>
+    /// <paramref name="line"/> with the citations <see cref="Scan"/> finds on it removed. A <c>[[...]]</c> in code or in a
+    /// string, or one that is not shaped like a ref, stays.
+    /// </summary>
+    public static string WithoutCitations(string line)
+    {
+        var start = CommentStart(line);
+        if (start < 0)
+            return line;
+        return line[..start] + Bracketed().Replace(line[start..], m => Schema.IsRef(m.Groups[1].Value.Trim()) ? "" : m.Value);
+    }
+
+    /// <summary>
     /// The bare numbers written right after a citation of a decision, joined to it by <c>,</c>, <c>+</c>, <c>&amp;</c>,
     /// <c>/</c> or <c>and</c>: <c>[[doc/D4]] + 15</c>, or <c>[[doc/D3]], 4 and 5</c>. Each reads as a decision of the
     /// cited doc. A citation that ends its line with nothing after it but a joiner continues on the next comment line.

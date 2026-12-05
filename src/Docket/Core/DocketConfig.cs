@@ -12,7 +12,8 @@ namespace Docket.Core;
 ///   "frontmatterExempt": [ { "path": ".claude/", "reason": "..." } ],
 ///   "typeRules": [ { "path": "handbook/", "type": "guide" } ],
 ///   "types": { "adr": { "decisions": true }, "guide": {} },
-///   "citations": [ "src/", "tests/" ]
+///   "citations": [ "src/", "tests/" ],
+///   "reviewed": ".docket-reviewed.txt"
 /// }
 /// </code>
 /// </summary>
@@ -22,7 +23,8 @@ public sealed record DocketConfig(
     IReadOnlyList<DocketConfig.Exemption> FrontmatterExempt,
     IReadOnlyList<TypeRule> TypeRules,
     IReadOnlyDictionary<string, TypeSpec>? Types = null,
-    IReadOnlyList<string>? Citations = null
+    IReadOnlyList<string>? Citations = null,
+    string? Reviewed = null
 )
 {
     public const string FileName = ".docket.json";
@@ -37,7 +39,7 @@ public sealed record DocketConfig(
 
     /// <exception cref="FormatException">
     /// The JSON is malformed, an exemption has no path or no reason, a declared type name is not kebab-case, or a type
-    /// rule names a type the repo does not have, or a citations path is blank.
+    /// rule names a type the repo does not have, a citations path is blank, or <c>reviewed</c> leaves the repository.
     /// </exception>
     public static DocketConfig Parse(string json)
     {
@@ -95,8 +97,21 @@ public sealed record DocketConfig(
         }
 
         var baseline = string.IsNullOrWhiteSpace(raw?.Baseline) ? null : raw!.Baseline;
-        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types, citations);
+        var reviewed = string.IsNullOrWhiteSpace(raw?.Reviewed) ? null : raw!.Reviewed;
+        // audit writes this file, so it must name a place inside the repository.
+        if (reviewed is not null && !IsInsideRepo(reviewed))
+            throw new FormatException($"{FileName}: `reviewed` must be a path inside the repository, without `..`");
+        return new DocketConfig(raw?.RequireFrontmatter ?? false, baseline, exempt, rules, types, citations, reviewed);
     }
+
+    /// <summary>Whether <paramref name="path"/> is relative and has no <c>..</c> segment, so it stays under the root it
+    /// is joined to. Symbolic links are the shell's to check.</summary>
+    public static bool IsInsideRepo(string path) =>
+        !Path.IsPathRooted(path)
+        && !path.StartsWith('/') && !path.StartsWith('\\')
+        && !(path.Length >= 2 && path[1] == ':')
+        && path.Split('/', '\\').All(segment => segment != "..")
+        && path.Split('/', '\\').Any(segment => segment.Length > 0 && segment != ".");
 
     private sealed record Raw(
         bool? RequireFrontmatter,
@@ -104,7 +119,8 @@ public sealed record DocketConfig(
         List<RawExemption>? FrontmatterExempt,
         List<RawRule>? TypeRules,
         Dictionary<string, RawType?>? Types,
-        List<string?>? Citations
+        List<string?>? Citations,
+        string? Reviewed
     );
 
     private sealed record RawType(bool? Decisions);

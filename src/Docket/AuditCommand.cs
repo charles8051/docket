@@ -29,7 +29,13 @@ internal static class AuditCommand
         double CiteMargin,
         long? EmbedLimit,
         bool DownloadModel = false,
-        bool InstallGpu = false
+        bool InstallGpu = false,
+        string? ReviewedFile = null,
+        string? ReviewedName = null,
+        IReadOnlyList<string>? Review = null,
+        string? Note = null,
+        string By = "human",
+        bool Prune = false
     );
 
     private const int Parallelism = 4;
@@ -98,6 +104,35 @@ internal static class AuditCommand
         var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
         if (hosted && string.IsNullOrWhiteSpace(key))
             return Fail("OPENROUTER_API_KEY is not set");
+
+        // Reviewed findings: someone read them and decided they stand. Each entry hashes what was read, so it lapses on
+        // its own when the code or a decision changes.
+        var review = s.Review ?? [];
+        if (s.ReviewedFile is null && (review.Count > 0 || s.Prune))
+            return Fail("--review and --prune need a reviewed file; set `reviewed` in .docket.json");
+        string? reviewedText = null;
+        IReadOnlyList<Reviews.Entry> entries = [];
+        if (s.ReviewedFile is not null && File.Exists(s.ReviewedFile))
+        {
+            reviewedText = File.ReadAllText(s.ReviewedFile);
+            var (parsed, malformed) = Reviews.Parse(reviewedText);
+            if (malformed.Count > 0)
+                return Fail($"{s.ReviewedName}: line {string.Join(", ", malformed)} is not a reviewed finding");
+            entries = parsed;
+        }
+
+        var selectedPaths = selected.Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+        var sourceLines = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        string[] Lines(string path)
+        {
+            if (!sourceLines.TryGetValue(path, out var lines))
+                sourceLines[path] = lines = read(path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r');
+            return lines;
+        }
+
+        var stale = new List<Reviews.Entry>();
+        var reported = new List<(Citation Citation, Reviews.Finding Finding)>();
+        var reviewedCount = 0;
 
         if (hosted)
             Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
@@ -204,7 +239,7 @@ internal static class AuditCommand
             try
             {
                 var total = candidates.Count + sites.Count;
-                var reported = 0;
+                var shownTenth = 0;
                 var gate = new Lock();
                 void Progress(int done)
                 {
@@ -212,9 +247,9 @@ internal static class AuditCommand
                     lock (gate)
                     {
                         var tenth = done * 10 / total;
-                        if (tenth <= reported)
+                        if (tenth <= shownTenth)
                             return;
-                        reported = tenth;
+                        shownTenth = tenth;
                         Console.Error.WriteLine($"docket audit: cite: embedded {done} of {total}");
                     }
                 }
@@ -229,15 +264,25 @@ internal static class AuditCommand
                 return Fail($"cite: {ex.Message}");
             }
 
-            var flagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > s.CiteMargin).OrderByDescending(f => f.Margin).ToList();
+            var allFlagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > s.CiteMargin).OrderByDescending(f => f.Margin).ToList();
+            var citeMatch = Reviews.Match(allFlagged, CiteFinding, entries.Where(e => e.Finding.Check == "cite"),
+                e => selectedPaths.Contains(e.Finding.Path));
+            stale.AddRange(citeMatch.Stale);
+            reviewedCount += citeMatch.Reviewed.Count;
+            var flagged = citeMatch.Open.ToList();
             citeFlagged = flagged.Count;
+            var reviewedNote = citeMatch.Reviewed.Count > 0 ? $"; {citeMatch.Reviewed.Count} more already reviewed" : "";
             if (client is null)
             {
                 // No model to ask: the ranking is the finding, strongest first.
                 foreach (var f in flagged)
+                {
                     Console.WriteLine(CitationFit.RenderFlag(f));
-                Console.WriteLine($"cite: {flagged.Count} of {fits.Count} citations sit closer to another decision");
-                return 0;
+                    reported.Add((f.Citation, CiteFinding(f)));
+                }
+
+                Console.WriteLine($"cite: {flagged.Count} of {fits.Count} citations sit closer to another decision{reviewedNote}");
+                return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
             }
 
             var asked = flagged.Take(budget).ToList();
@@ -261,17 +306,22 @@ internal static class AuditCommand
                     continue;
                 citeFindings++;
                 Console.WriteLine(Audit.RenderCitation(asked[i], verdicts[i]));
+                reported.Add((asked[i].Citation, CiteFinding(asked[i])));
             }
 
             Console.WriteLine(Count(verdicts.Select(v => v.Follows.ToString().ToLowerInvariant()),
-                $"cite: {citeAsked} of {citeFlagged} flagged citations asked about"));
+                $"cite: {citeAsked} of {citeFlagged} flagged citations asked about{reviewedNote}"));
             Console.WriteLine();
         }
 
         // drift: one question per selected pair, with whatever budget cite left.
         if (runDrift)
         {
-            var pairs = Audit.Pairs(graph, selected, read);
+            var driftMatch = Reviews.Match(Audit.Pairs(graph, selected, read), DriftFinding, entries.Where(e => e.Finding.Check == "drift"),
+                e => selectedPaths.Contains(e.Finding.Path));
+            stale.AddRange(driftMatch.Stale);
+            reviewedCount += driftMatch.Reviewed.Count;
+            var pairs = driftMatch.Open.ToList();
             var found = pairs.Count;
             pairs = [.. pairs.Take(budget)];
             Console.Error.WriteLine($"docket audit: drift: asking {s.Model} about {pairs.Count} of {found} pair(s)");
@@ -286,20 +336,71 @@ internal static class AuditCommand
 
             for (var i = 0; i < pairs.Count; i++)
             {
+                if (verdicts[i].Agreement != Audit.Agreement.Agrees)
+                    reported.Add((pairs[i].Citation, DriftFinding(pairs[i])));
                 if (s.DriftOnly && verdicts[i].Agreement == Audit.Agreement.Agrees)
                     continue;
                 Console.WriteLine(Audit.Render(pairs[i], verdicts[i]));
             }
 
-            Console.WriteLine(Count(verdicts.Select(v => v.Agreement.ToString().ToLowerInvariant()), $"drift: {pairs.Count} pairs asked about"));
+            var driftReviewed = driftMatch.Reviewed.Count > 0 ? $"; {driftMatch.Reviewed.Count} more already reviewed" : "";
+            Console.WriteLine(Count(verdicts.Select(v => v.Agreement.ToString().ToLowerInvariant()), $"drift: {pairs.Count} pairs asked about{driftReviewed}"));
             Console.WriteLine();
         }
 
-        if (client is null)
+        if (client is not null)
+        {
+            var cost = usage.Sum(u => u.Cost) + embedCost;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000} (embedding ${embedCost:0.0000})"));
+        }
+
+        return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
+
+        Reviews.Finding CiteFinding(CitationFit.Fit f) => new(
+            "cite", f.Citation.Path, f.Cited.Decision.Id, f.BestSibling!.Decision.Id,
+            Reviews.CodeHash(Lines(f.Citation.Path), f.Citation.Line, CitationFit.Before, CitationFit.After),
+            Reviews.TextHash(f.Cited.Text), Reviews.TextHash(f.BestSibling.Text));
+
+        Reviews.Finding DriftFinding(Audit.Pair p) => new(
+            "drift", p.Citation.Path, p.Decision.Id, null,
+            Reviews.CodeHash(Lines(p.Citation.Path), p.Citation.Line, Audit.Before, Audit.After),
+            Reviews.TextHash(p.DecisionText), null);
+    }
+
+    /// <summary>
+    /// Reports the reviewed file's state, then applies <c>--review</c> and <c>--prune</c>. Writes the file only when one
+    /// of them changes it. A <c>--review</c> target that names no finding this run reported fails the run unwritten.
+    /// </summary>
+    private static int Finish(
+        Settings s,
+        IReadOnlyList<Reviews.Entry> entries,
+        string? previous,
+        IReadOnlyList<(Citation Citation, Reviews.Finding Finding)> reported,
+        IReadOnlyList<Reviews.Entry> stale,
+        int reviewedCount)
+    {
+        if (s.ReviewedFile is null)
             return 0;
-        var cost = usage.Sum(u => u.Cost) + embedCost;
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000} (embedding ${embedCost:0.0000})"));
+
+        var (targets, missing) = Reviews.Targets([.. reported.Select(r => ($"{r.Citation.Path}:{r.Citation.Line}", r.Finding))], s.Review ?? []);
+        if (missing is not null)
+            return Fail($"--review {missing}: this run reported no finding there");
+
+        var added = targets.Select(f => new Reviews.Entry(f, s.By)).ToList();
+        var pruned = s.Prune ? stale.ToHashSet(ReferenceEqualityComparer.Instance) : [];
+        if (reviewedCount > 0)
+            Console.Error.WriteLine($"docket audit: {reviewedCount} finding(s) already reviewed in {s.ReviewedName}");
+        if (stale.Count > 0 && !s.Prune)
+            Console.Error.WriteLine($"docket audit: {stale.Count} entr{(stale.Count == 1 ? "y" : "ies")} in {s.ReviewedName} no longer match{(stale.Count == 1 ? "es" : "")} a finding; --prune removes {(stale.Count == 1 ? "it" : "them")}");
+
+        if (added.Count == 0 && pruned.Count == 0)
+            return 0;
+
+        var kept = entries.Where(e => !pruned.Contains(e)).Concat(added).ToList();
+        var notes = s.Note is null ? null : added.Select(e => e.Line).Distinct().ToDictionary(l => l, _ => s.Note, StringComparer.Ordinal);
+        File.WriteAllText(s.ReviewedFile, Reviews.Render(previous, kept, notes));
+        Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {added.Count} review(s) recorded, {pruned.Count} stale entr{(pruned.Count == 1 ? "y" : "ies")} removed");
         return 0;
     }
 
