@@ -6,12 +6,25 @@ using System.Text.Json.Nodes;
 
 namespace Docket;
 
+/// <summary>Shell: turns texts into vectors, one per text, in order.</summary>
+internal interface IEmbedder : IDisposable
+{
+    string Model { get; }
+
+    /// <summary>Where the text goes, for the run's output.</summary>
+    string Where { get; }
+
+    /// <summary>The cost the embedder reported in US dollars, or 0.</summary>
+    /// <param name="progress">Called with the number of texts embedded so far, after each batch.</param>
+    Task<(IReadOnlyList<float[]> Vectors, double Cost)> EmbedAsync(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct);
+}
+
 /// <summary>
 /// Shell: embeds text through an OpenAI-compatible <c>/embeddings</c> endpoint, either a server on this machine (LM
 /// Studio, Ollama) or OpenRouter. A local endpoint must be loopback, so nothing it embeds leaves the machine. OpenRouter
 /// is reached only under the audit's hosted opt-in.
 /// </summary>
-internal sealed class Embedder : IDisposable
+internal sealed class HttpEmbedder : IEmbedder
 {
     private const int Retries = 2;
     private const string OpenRouterBase = "https://openrouter.ai/api/v1";
@@ -23,7 +36,7 @@ internal sealed class Embedder : IDisposable
     private readonly int batch;
     private readonly int parallelism;
 
-    private Embedder(Uri endpoint, string model, string? apiKey, string where, int batch, int parallelism)
+    private HttpEmbedder(Uri endpoint, string model, string? apiKey, string where, int batch, int parallelism)
     {
         this.batch = batch;
         this.parallelism = parallelism;
@@ -38,20 +51,18 @@ internal sealed class Embedder : IDisposable
     /// <summary>Where the text goes, for the run's output: a local URL or <c>OpenRouter</c>.</summary>
     public string Where { get; }
 
-    public static Embedder Local(string baseUrl, string model)
+    public static HttpEmbedder Local(string baseUrl, string model)
     {
         var uri = new Uri(baseUrl.TrimEnd('/') + "/embeddings");
         if (!uri.IsLoopback && !(IPAddress.TryParse(uri.Host, out var ip) && IPAddress.IsLoopback(ip)))
             throw new InvalidOperationException($"{uri.Host} is not this machine; a local embedder must be on loopback");
-        return new Embedder(uri, model, null, baseUrl, batch: 32, parallelism: 1);
+        return new HttpEmbedder(uri, model, null, baseUrl, batch: 32, parallelism: 1);
     }
 
-    public static Embedder OpenRouter(string apiKey, string model) =>
+    public static HttpEmbedder OpenRouter(string apiKey, string model) =>
         // Small batches, several at once: a large batch can outlast the upstream provider's timeout.
         new(new Uri(OpenRouterBase + "/embeddings"), model, apiKey, "OpenRouter", batch: 8, parallelism: 6);
 
-    /// <returns>One vector per text, in order, and the cost the endpoint reported in US dollars (0 when it reports none).</returns>
-    /// <param name="progress">Called with the number of texts embedded so far, after each batch.</param>
     public async Task<(IReadOnlyList<float[]> Vectors, double Cost)> EmbedAsync(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct)
     {
         var batches = (texts.Count + batch - 1) / batch;

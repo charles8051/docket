@@ -26,7 +26,8 @@ internal static class AuditCommand
         string? EmbedModel,
         string EmbedEndpoint,
         double CiteMargin,
-        long? EmbedLimit
+        long? EmbedLimit,
+        bool DownloadModel = false
     );
 
     private const int Parallelism = 4;
@@ -92,7 +93,7 @@ internal static class AuditCommand
         var runCite = s.Checks.Contains("cite");
         var runDrift = s.Checks.Contains("drift");
         if (runCite && s.Embed is null)
-            return Fail("the cite check needs an embedder; pass --embed local or --embed openrouter");
+            return Fail("the cite check needs an embedder; pass --embed onnx, local or openrouter");
 
         Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
         var budget = s.Limit ?? int.MaxValue;
@@ -111,22 +112,62 @@ internal static class AuditCommand
             var docs = sites.Select(x => all.First(c => c.Decision.Id == x.Citation.Target).Decision.DocId).ToHashSet(StringComparer.Ordinal);
             var candidates = all.Where(c => docs.Contains(c.Decision.DocId)).ToList();
 
-            Embedder embedder;
-            try
+            IEmbedder embedder;
+            if (s.Embed == "onnx")
             {
-                embedder = s.Embed == "openrouter"
-                    ? Embedder.OpenRouter(key, s.EmbedModel ?? "mistralai/codestral-embed-2505")
-                    : Embedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
+                var name = s.EmbedModel ?? EmbedModels.Default;
+                if (EmbedModels.Find(name) is not { } model)
+                    return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
+                IReadOnlyList<EmbedModels.File> unverified;
+                try
+                {
+                    unverified = await ModelCache.UnverifiedAsync(model, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return Fail($"cite: {model.Name} could not be read: {ex.Message}");
+                }
+
+                if (unverified.Count > 0)
+                {
+                    if (!s.DownloadModel)
+                        return Fail($"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)");
+                    try
+                    {
+                        await ModelCache.DownloadAsync(model, unverified, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException)
+                    {
+                        return Fail($"cite: download of {model.Name} failed: {ex.Message}");
+                    }
+                }
+
+                try
+                {
+                    embedder = OnnxEmbedder.Open(model);
+                }
+                catch (Exception ex) when (ex is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or InvalidOperationException)
+                {
+                    return Fail($"cite: {model.Name} did not load: {ex.Message}");
+                }
             }
-            catch (Exception ex) when (ex is InvalidOperationException or UriFormatException)
+            else
             {
-                return Fail($"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
+                try
+                {
+                    embedder = s.Embed == "openrouter"
+                        ? HttpEmbedder.OpenRouter(key, s.EmbedModel ?? "mistralai/codestral-embed-2505")
+                        : HttpEmbedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or UriFormatException)
+                {
+                    return Fail($"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
+                }
             }
 
             using var _ = embedder;
 
-            // Nomic's embedders expect a task prefix on every input: the code asks which decision it carries out.
-            var nomic = embedder.Model.Contains("nomic", StringComparison.OrdinalIgnoreCase);
+            var prefixes = EmbedModels.PrefixesFor(embedder.Model);
             Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
             if (s.Embed == "openrouter")
             {
@@ -157,12 +198,12 @@ internal static class AuditCommand
                     }
                 }
 
-                var (decisionVectors, c1) = await embedder.EmbedAsync([.. candidates.Select(c => (nomic ? "search_document: " : "") + c.Text)], Progress, CancellationToken.None);
-                var (siteVectors, c2) = await embedder.EmbedAsync([.. sites.Select(x => (nomic ? "search_query: " : "") + x.Snippet)], d => Progress(candidates.Count + d), CancellationToken.None);
+                var (decisionVectors, c1) = await embedder.EmbedAsync([.. candidates.Select(c => prefixes.Decision + c.Text)], Progress, CancellationToken.None);
+                var (siteVectors, c2) = await embedder.EmbedAsync([.. sites.Select(x => prefixes.Code + x.Snippet)], d => Progress(candidates.Count + d), CancellationToken.None);
                 embedCost = c1 + c2;
                 fits = CitationFit.Score(sites, siteVectors, candidates, decisionVectors);
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
             {
                 return Fail($"cite: {ex.Message}");
             }

@@ -11,9 +11,9 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
-    docket audit    [--repo <dir>] --hosted openrouter [--check drift|cite]... [--model <id>] [--embed local|openrouter]
+    docket audit    [--repo <dir>] --hosted openrouter [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
                     [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
-                    [--drift-only] [<path>...]
+                    [--download-model] [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -43,10 +43,11 @@ const string Usage = """
       --model                audit: the model id (default: ~openai/gpt-luna-latest)
       --limit                audit: send at most this many model requests, `cite` first (default: 25; `all` for no cap)
       --check                audit: run this check (repeatable; default: drift, and cite when --embed is given)
-      --embed                audit: the embedder for `cite`: `local` (an OpenAI-compatible server on this machine) or
-                             `openrouter`
-      --embed-model          audit: the embedding model (default: text-embedding-nomic-embed-text-v1.5 when local,
-                             mistralai/codestral-embed-2505 on OpenRouter)
+      --embed                audit: the embedder for `cite`: `onnx` (a catalogued model run in-process), `local` (an
+                             OpenAI-compatible server on this machine) or `openrouter`
+      --embed-model          audit: the embedding model (default: coderankembed for onnx,
+                             text-embedding-nomic-embed-text-v1.5 when local, mistralai/codestral-embed-2505 on OpenRouter)
+      --download-model       audit: fetch the onnx model into the per-user cache if it is missing, checking its SHA-256
       --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
       --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
                              `all` for no cap); checked before anything is sent
@@ -79,6 +80,7 @@ string? hosted = null;
 var model = "~openai/gpt-luna-latest";
 int? limit = 25;
 var driftOnly = false;
+var downloadModel = false;
 var checks = new List<string>();
 string? embed = null;
 string? embedModel = null;
@@ -128,7 +130,7 @@ for (var i = 1; i < args.Length; i++)
         case "--check" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "drift" or "cite":
             checks.Add(args[++i]);
             break;
-        case "--embed" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "local" or "openrouter":
+        case "--embed" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "onnx" or "local" or "openrouter":
             embed = args[++i];
             break;
         case "--embed-model" when verb == "audit" && i + 1 < args.Length:
@@ -146,6 +148,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--drift-only" when verb == "audit":
             driftOnly = true;
+            break;
+        case "--download-model" when verb == "audit":
+            downloadModel = true;
             break;
         case var path when verb is "why" or "audit" && !path.StartsWith('-'):
             whyPaths.Add(path);
@@ -212,7 +217,7 @@ try
             var settings = new AuditCommand.Settings(
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : embed is null ? ["drift"] : ["cite", "drift"],
-                embed, embedModel, embedEndpoint, citeMargin, embedLimit);
+                embed, embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;
