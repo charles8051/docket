@@ -50,15 +50,16 @@
   </Target>
 
   <!-- The Windows ML helper (src/Docket.WinML) ships beside docket under winml/, for the audit option that installs a GPU provider. It is built
-       in its own process because it targets a Windows-only framework. Built on Windows and in Release, for any output
-       that can run on Windows; only its exe and the Windows ML library are kept, since docket loads ONNX Runtime
+       in its own process because it targets a Windows-only framework. Only its exe and the Windows ML library are kept, since docket loads ONNX Runtime
        itself. -->
   <PropertyGroup>
     <WinMLHelperProject>$(MSBuildThisFileDirectory)..\Docket.WinML\Docket.WinML.csproj</WinMLHelperProject>
     <WinMLHelperDir>$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)winml</WinMLHelperDir>
     <WinMLHelperOut>$(WinMLHelperDir)\</WinMLHelperOut>
-    <!-- Not in a single-file build: the release archive carries only the executable. -->
-    <BuildWinMLHelper Condition="('$(OS)' == 'Windows_NT' or '$(Configuration)' == 'Release') and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('win-x64'))) and '$(PublishSingleFile)' != 'true'">true</BuildWinMLHelper>
+    <!-- Built for the tool package, and for local Debug runs on Windows. Not for the GitHub Action, which builds docket
+         from source in Release to run `check`, and not for a single-file build: the release archive carries only the
+         executable. -->
+    <BuildWinMLHelper Condition="('$(_IsPacking)' == 'true' or ('$(OS)' == 'Windows_NT' and '$(Configuration)' == 'Debug')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('win-x64'))) and '$(PublishSingleFile)' != 'true'">true</BuildWinMLHelper>
   </PropertyGroup>
 
   <Target Name="PublishWinMLHelper" Condition="'$(BuildWinMLHelper)' == 'true'" BeforeTargets="AssignTargetPaths"
