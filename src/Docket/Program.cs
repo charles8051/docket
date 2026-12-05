@@ -248,7 +248,7 @@ try
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
                 embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu,
-                config.Reviewed is null ? null : Path.Combine(repo, config.Reviewed), config.Reviewed, review, note, by, prune);
+                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed, review, note, by, prune);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;

@@ -177,6 +177,82 @@ public sealed class ReviewsTests
     public void The_config_reads_the_reviewed_file()
     {
         DocketConfig.Parse("""{ "reviewed": ".docket-reviewed.txt" }""").Reviewed.Should().Be(".docket-reviewed.txt");
+        DocketConfig.Parse("""{ "reviewed": "./docs/reviewed.txt" }""").Reviewed.Should().Be("./docs/reviewed.txt");
         DocketConfig.Parse("{}").Reviewed.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("../reviewed.txt")]
+    [InlineData("docs/../../reviewed.txt")]
+    [InlineData("docs\\..\\..\\reviewed.txt")]
+    [InlineData("/etc/reviewed.txt")]
+    [InlineData("\\server\\share\\reviewed.txt")]
+    [InlineData("C:/reviewed.txt")]
+    [InlineData("C:reviewed.txt")]
+    [InlineData(".")]
+    [InlineData("./")]
+    public void A_reviewed_file_outside_the_repository_is_refused(string path)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new { reviewed = path });
+        var parse = () => DocketConfig.Parse(json);
+        parse.Should().Throw<FormatException>().WithMessage("*reviewed*");
+    }
+
+    [Fact]
+    public void Equal_findings_at_two_sites_each_get_an_entry()
+    {
+        (string, Reviews.Finding)[] reported = [("a.cs:3", Few[0]), ("a.cs:40", Few[0]), ("b.cs:7", Few[2])];
+
+        Reviews.Targets(reported, ["all"]).Targets.Should().Equal(Few[0], Few[0], Few[2]);
+        Reviews.Targets(reported, ["a.cs:3", "a.cs:40"]).Targets.Should().Equal(Few[0], Few[0]);
+    }
+
+    [Fact]
+    public void A_site_listed_twice_is_recorded_once()
+    {
+        (string, Reviews.Finding)[] reported = [("a.cs:3", Few[0]), ("a.cs:3", Few[1])];
+
+        Reviews.Targets(reported, ["a.cs:3", "a.cs:3"]).Targets.Should().Equal(Few[0], Few[1]);
+    }
+
+    [Fact]
+    public void A_site_with_nothing_reported_is_named()
+    {
+        var (targets, missing) = Reviews.Targets([("a.cs:3", Few[0])], ["a.cs:3", "a.cs:4"]);
+
+        missing.Should().Be("a.cs:4");
+        targets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Recording_every_finding_then_matching_leaves_none_open() =>
+        FewFindings.Sample(findings =>
+        {
+            var reported = findings.Select((f, i) => ($"a.cs:{i}", f)).ToList();
+            var entries = Reviews.Targets(reported, ["all"]).Targets.Select(f => new Reviews.Entry(f, "agent"));
+            var outcome = Reviews.Match(findings, f => f, entries, _ => true);
+            outcome.Open.Should().BeEmpty();
+            outcome.Stale.Should().BeEmpty();
+        });
+
+    [Fact]
+    public void The_code_hash_changes_when_bracketed_text_outside_a_comment_changes()
+    {
+        string[] code = ["// [[billing/D2]]", "let key = \"[[billing/D1]]\";", "let m = a[[0]];"];
+        string[] text = ["// [[billing/D2]]", "let key = \"[[billing/D3]]\";", "let m = a[[0]];"];
+        string[] index = ["// [[billing/D2]]", "let key = \"[[billing/D1]]\";", "let m = a[[1]];"];
+
+        var hash = Reviews.CodeHash(code, 1, 3, 30);
+        Reviews.CodeHash(text, 1, 3, 30).Should().NotBe(hash);
+        Reviews.CodeHash(index, 1, 3, 30).Should().NotBe(hash);
+    }
+
+    [Fact]
+    public void The_code_hash_keeps_bracketed_comment_text_that_is_not_a_ref()
+    {
+        string[] code = ["// [[billing/D2]] see [[Not A Ref]]", "x();"];
+        string[] edited = ["// [[billing/D2]] see [[Other Words]]", "x();"];
+
+        Reviews.CodeHash(edited, 1, 3, 30).Should().NotBe(Reviews.CodeHash(code, 1, 3, 30));
     }
 }

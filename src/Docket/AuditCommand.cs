@@ -383,22 +383,11 @@ internal static class AuditCommand
         if (s.ReviewedFile is null)
             return 0;
 
-        var review = s.Review ?? [];
-        var targets = new List<Reviews.Finding>();
-        if (review.Contains("all"))
-            targets.AddRange(reported.Select(r => r.Finding));
-        else
-        {
-            foreach (var site in review)
-            {
-                var hits = reported.Where(r => $"{r.Citation.Path}:{r.Citation.Line}" == site).Select(r => r.Finding).ToList();
-                if (hits.Count == 0)
-                    return Fail($"--review {site}: this run reported no finding there");
-                targets.AddRange(hits);
-            }
-        }
+        var (targets, missing) = Reviews.Targets([.. reported.Select(r => ($"{r.Citation.Path}:{r.Citation.Line}", r.Finding))], s.Review ?? []);
+        if (missing is not null)
+            return Fail($"--review {missing}: this run reported no finding there");
 
-        var added = targets.Distinct().Select(f => new Reviews.Entry(f, s.By)).ToList();
+        var added = targets.Select(f => new Reviews.Entry(f, s.By)).ToList();
         var pruned = s.Prune ? stale.ToHashSet(ReferenceEqualityComparer.Instance) : [];
         if (reviewedCount > 0)
             Console.Error.WriteLine($"docket audit: {reviewedCount} finding(s) already reviewed in {s.ReviewedName}");
@@ -409,7 +398,7 @@ internal static class AuditCommand
             return 0;
 
         var kept = entries.Where(e => !pruned.Contains(e)).Concat(added).ToList();
-        var notes = s.Note is null ? null : added.ToDictionary(e => e.Line, _ => s.Note, StringComparer.Ordinal);
+        var notes = s.Note is null ? null : added.Select(e => e.Line).Distinct().ToDictionary(l => l, _ => s.Note, StringComparer.Ordinal);
         File.WriteAllText(s.ReviewedFile, Reviews.Render(previous, kept, notes));
         Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {added.Count} review(s) recorded, {pruned.Count} stale entr{(pruned.Count == 1 ? "y" : "ies")} removed");
         return 0;

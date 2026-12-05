@@ -35,7 +35,9 @@ so the nightly sweep does not refile it?" This spec answers it with a file besid
 ### The reviewed file
 
 `.docket.json` gains a `reviewed` key: the path of the reviewed file, relative to the repository root. Without the
-key, `audit` behaves as it does today. A configured file that does not exist is empty.
+key, `audit` behaves as it does today. A configured file that does not exist is empty. The path may not be absolute
+or contain `..`, and `audit` refuses to use it when the file or a directory on the way to it is a symbolic link or
+junction: `audit` writes this file, and it must write only inside the repository.
 
 The file holds one entry per line, with `#` comments allowed, in the same layout as the baseline. A run of `#` lines
 directly above an entry is the reviewer's note for that entry and moves with it.
@@ -52,9 +54,10 @@ An entry has two parts.
   sibling decision it lost to. It has no line number, so moving code does not change it. Spaces, colons, backslashes
   and control characters in the path are written as `\uXXXX`, so the identity is one token.
 - **The fingerprints** record what the reviewer read. Each is the first 12 hex digits of a SHA-256.
-  - `code` hashes the window the check reads: for `cite`, the 3 lines before and 30 after the citation with citation
-    markers removed; for `drift`, the 15 before and 40 after. Lines are trimmed and blank lines dropped before
-    hashing, so reindenting or adding blank lines does not change it.
+  - `code` hashes the window the check reads: for `cite`, the 3 lines before and 30 after the citation; for `drift`,
+    the 15 before and 40 after. The citations the scanner finds in that window are removed, and any other `[[...]]`
+    text is hashed as code. Lines are trimmed and blank lines dropped before hashing, so reindenting or adding blank
+    lines does not change it.
   - `decision` and, for `cite`, `other` hash the decision text the check reads: its heading to the next heading at
     the same or a higher level, or the next decision heading, with whitespace collapsed.
 - **`by`** says who reviewed it, as `--by` gave it. It does not affect matching.

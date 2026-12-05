@@ -112,6 +112,27 @@ public static class RepoFiles
         return output;
     }
 
+    /// <summary>
+    /// <paramref name="relative"/> joined to <paramref name="repo"/>, for a file docket writes. A symbolic link at the
+    /// path or at any directory between it and the repository root could send the write elsewhere, so it is refused.
+    /// </summary>
+    /// <exception cref="IOException">A part of the path below the repository root is a link.</exception>
+    public static string WritablePath(string repo, string relative)
+    {
+        var current = repo;
+        foreach (var segment in relative.Split('/', '\\',StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment == ".")
+                continue;
+            current = Path.Combine(current, segment);
+            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (info.Exists && info.LinkTarget is not null)
+                throw new IOException($"{relative}: {Path.GetRelativePath(repo, current)} is a link; docket writes only inside the repository");
+        }
+
+        return current;
+    }
+
     /// <summary>The repo's <c>.docket.json</c>, or the empty config when there is none.</summary>
     /// <exception cref="FormatException">The file exists and is malformed.</exception>
     public static DocketConfig LoadConfig(string repo)

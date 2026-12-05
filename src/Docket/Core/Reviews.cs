@@ -65,15 +65,16 @@ public static partial class Reviews
 
     /// <summary>
     /// Hash of the lines <paramref name="before"/> above to <paramref name="after"/> below <paramref name="line"/>
-    /// (1-based). Citation markers are removed, each line is trimmed and blank lines are dropped, so reindenting, adding
-    /// blank lines or citing another decision does not change it.
+    /// (1-based). Citations are removed as the citation scanner finds them, each line is trimmed and blank lines are
+    /// dropped, so reindenting, adding blank lines or citing another decision does not change it. Other <c>[[...]]</c>
+    /// text is code and is hashed.
     /// </summary>
     public static string CodeHash(IReadOnlyList<string> lines, int line, int before, int after)
     {
         var from = Math.Max(1, line - before);
         var to = Math.Min(lines.Count, line + after);
         var kept = Enumerable.Range(from, Math.Max(0, to - from + 1))
-            .Select(n => Bracketed().Replace(lines[n - 1], "").Trim())
+            .Select(n => Citations.WithoutCitations(lines[n - 1]).Trim())
             .Where(l => l.Length > 0);
         return Hash(string.Join('\n', kept));
     }
@@ -108,6 +109,28 @@ public static partial class Reviews
 
         var stale = remaining.Values.SelectMany(q => q).Where(inScope).ToList();
         return new Outcome<T>(open, reviewed, stale);
+    }
+
+    /// <summary>
+    /// The findings <c>--review</c> records. <c>all</c> takes every reported finding; otherwise each finding reported at
+    /// a listed <c>path:line</c> site, once however often the site is listed. Equal findings at different sites each
+    /// count, so each gets its own entry, as matching needs. <paramref name="Missing"/> is the first listed site where
+    /// nothing was reported; the run records nothing then.
+    /// </summary>
+    public static (IReadOnlyList<Finding> Targets, string? Missing) Targets(IReadOnlyList<(string Site, Finding Finding)> reported, IReadOnlyList<string> review)
+    {
+        if (review.Contains("all"))
+            return ([.. reported.Select(r => r.Finding)], null);
+
+        var sites = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var site in review)
+        {
+            if (!reported.Any(r => r.Site == site))
+                return ([], site);
+            sites.Add(site);
+        }
+
+        return ([.. reported.Where(r => sites.Contains(r.Site)).Select(r => r.Finding)], null);
     }
 
     /// <summary>The entries from a reviewed file, and the 1-based numbers of lines that are not entries.</summary>
@@ -251,9 +274,6 @@ public static partial class Reviews
 
     private static bool IsHash(string value) =>
         value.Length == HashLength && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
-
-    [GeneratedRegex(@"\[\[[^\[\]\r\n]+\]\]", RegexOptions.CultureInvariant)]
-    private static partial Regex Bracketed();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Whitespace();
