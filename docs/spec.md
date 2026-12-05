@@ -388,3 +388,4 @@ result and sets the exit code.
 - Generated views: an index, backlinks and an HTML wiki built from the graph.
 - Images, PDFs and other binary files as graph nodes. Today they are only checked as link targets.
 - References across repositories.
+- Recording reviewed audit findings, so a run reports only new ones. See [[audit-reviews]].
