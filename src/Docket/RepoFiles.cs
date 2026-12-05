@@ -120,13 +120,13 @@ public static class RepoFiles
     public static string WritablePath(string repo, string relative)
     {
         var current = repo;
-        foreach (var segment in relative.Split('/', '\\',StringSplitOptions.RemoveEmptyEntries))
+        foreach (var segment in relative.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
         {
             if (segment == ".")
                 continue;
             current = Path.Combine(current, segment);
-            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-            if (info.Exists && info.LinkTarget is not null)
+            // A dangling link does not exist, but it still redirects a write, so ask about the link itself.
+            if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null)
                 throw new IOException($"{relative}: {Path.GetRelativePath(repo, current)} is a link; docket writes only inside the repository");
         }
 

@@ -38,11 +38,19 @@ public sealed class RepoFilesTests : IDisposable
             RepoFiles.WritablePath(_repo, "docs/reviewed.txt").Should().Be(Path.Combine(_repo, "docs", "reviewed.txt"));
             var through = () => RepoFiles.WritablePath(_repo, "docs/out/reviewed.txt");
             through.Should().Throw<IOException>().WithMessage("*link*");
+
+            // The same link with its target gone still points outside.
+            Directory.Delete(outside);
+            var dangling = () => RepoFiles.WritablePath(_repo, "docs/out/reviewed.txt");
+            dangling.Should().Throw<IOException>().WithMessage("*link*");
+            var atLink = () => RepoFiles.WritablePath(_repo, "docs/out");
+            atLink.Should().Throw<IOException>().WithMessage("*link*");
         }
         finally
         {
             Directory.Delete(Path.Combine(_repo, "docs", "out"));
-            Directory.Delete(outside);
+            if (Directory.Exists(outside))
+                Directory.Delete(outside);
         }
     }
 
