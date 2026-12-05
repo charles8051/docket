@@ -29,7 +29,10 @@ const string Usage = """
                 asked which of the two the code carries out. `drift` (needs --hosted): ask whether the code around
                 each citation still does what the cited decision says. Advisory: exits 0 whatever it finds.
                 --hosted sends decision text and source, unredacted and secrets included, to the provider; the key
-                is read from OPENROUTER_API_KEY
+                is read from OPENROUTER_API_KEY. For each finding, read the code and both decisions: fix a citation
+                that names the wrong decision, and record a right one with
+                  docket audit <file> --review <path:line> --by <name> --note "<why>"
+                Do not edit the reviewed file by hand; its entries hold hashes only docket computes
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
