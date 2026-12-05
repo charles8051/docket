@@ -82,7 +82,8 @@ internal static partial class GpuProviders
             return null;
 
         var fullNames = new string(buffer, 0, (int)length).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var fullName in fullNames.OrderDescending(StringComparer.Ordinal))
+        // A full name is Name_Version_Architecture_ResourceId_PublisherId; the version compares numerically.
+        foreach (var fullName in fullNames.OrderByDescending(n => Version.TryParse(n.Split('_') is [_, var v, ..] ? v : "", out var version) ? version : new Version()))
         {
             uint pathLength = 0;
             if (GetPackagePathByFullName(fullName, ref pathLength, null) != InsufficientBuffer)
