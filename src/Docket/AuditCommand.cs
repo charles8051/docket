@@ -28,7 +28,8 @@ internal static class AuditCommand
         string EmbedEndpoint,
         double CiteMargin,
         long? EmbedLimit,
-        bool DownloadModel = false
+        bool DownloadModel = false,
+        bool InstallGpu = false
     );
 
     private const int Parallelism = 4;
@@ -119,6 +120,22 @@ internal static class AuditCommand
             IEmbedder embedder;
             if (s.Embed == "onnx")
             {
+                if (s.InstallGpu)
+                {
+                    string? failure;
+                    try
+                    {
+                        failure = await GpuProviders.InstallAsync(m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
+                    }
+                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+                    {
+                        failure = ex.Message;
+                    }
+
+                    if (failure is not null)
+                        return Fail($"cite: --install-gpu: {failure}");
+                }
+
                 var name = s.EmbedModel ?? EmbedModels.DefaultFor(GpuProviders.Registered.Count > 0);
                 if (EmbedModels.Find(name) is not { } model)
                     return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");

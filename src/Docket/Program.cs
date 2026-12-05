@@ -13,7 +13,7 @@ const string Usage = """
     docket uncited  [--repo <dir>] [--status <status>]...
     docket audit    [--repo <dir>] [--hosted openrouter] [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
                     [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
-                    [--download-model] [--drift-only] [<path>...]
+                    [--download-model] [--install-gpu] [--drift-only] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -49,6 +49,8 @@ const string Usage = """
       --embed-model          audit: the embedding model (default: coderankembed for onnx,
                              text-embedding-nomic-embed-text-v1.5 when local, mistralai/codestral-embed-2505 on OpenRouter)
       --download-model       audit: fetch the onnx model into the per-user cache if it is missing, checking its SHA-256
+      --install-gpu          audit, Windows: have Windows ML install the GPU providers it certifies for this machine
+                             (machine-wide; NVIDIA's is about 270 MB)
       --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
       --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
                              `all` for no cap); checked before anything is sent
@@ -82,6 +84,7 @@ var model = "~openai/gpt-luna-latest";
 int? limit = 25;
 var driftOnly = false;
 var downloadModel = false;
+var installGpu = false;
 var checks = new List<string>();
 string? embed = null;
 string? embedModel = null;
@@ -153,6 +156,9 @@ for (var i = 1; i < args.Length; i++)
         case "--download-model" when verb == "audit":
             downloadModel = true;
             break;
+        case "--install-gpu" when verb == "audit":
+            installGpu = true;
+            break;
         case var path when verb is "why" or "audit" && !path.StartsWith('-'):
             whyPaths.Add(path);
             break;
@@ -218,7 +224,7 @@ try
             var settings = new AuditCommand.Settings(
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
-                embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel);
+                embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;

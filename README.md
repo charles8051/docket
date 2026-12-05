@@ -200,7 +200,7 @@ in `.docket.json`. In `--graph` output, each doc and decision lists the citation
 decision against the others in its doc, and lists the citations whose code sits closer to another decision. Nothing
 leaves the machine. The first run needs `--download-model` to fetch the 139 MB model into the per-user cache. On
 Windows with NVIDIA's TensorRT-RTX provider installed through Windows ML, it runs on the GPU with the 548 MB fp32
-model instead.
+model instead. `--install-gpu` has Windows ML install that provider, machine-wide, on a machine that supports it.
 
 `docket audit --hosted openrouter` adds a model. It is asked only about the citations the ranking flagged, and also
 whether the code around each citation still does what the cited decision says. It is experimental and advisory: it

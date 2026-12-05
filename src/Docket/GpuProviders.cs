@@ -5,9 +5,9 @@ namespace Docket;
 
 /// <summary>
 /// Shell: registers GPU execution providers that Windows ML has installed on this machine with ONNX Runtime, so the
-/// GPU-preferring policy can choose them. docket does not install them: a dotnet tool cannot target the Windows-only
-/// framework the Windows ML package needs. A provider installed by any app that uses Windows ML is found by its
-/// package family, through Win32, and loaded from its folder. Anything that fails leaves the CPU, as before.
+/// GPU-preferring policy can choose them. A provider installed by any app that uses Windows ML is found by its package
+/// family, through Win32, and loaded from its folder. Anything that fails leaves the CPU. Installing one goes through
+/// the docket-winml helper, because a dotnet tool cannot target the Windows-only framework Windows ML needs.
 /// </summary>
 internal static partial class GpuProviders
 {
@@ -20,6 +20,37 @@ internal static partial class GpuProviders
     ];
 
     private static readonly Lazy<IReadOnlyList<string>> registered = new(RegisterAll);
+
+    /// <summary>The Windows ML helper that ships beside docket, or null when this build has none.</summary>
+    private static string? Helper =>
+        Path.Combine(AppContext.BaseDirectory, "winml", "docket-winml.exe") is var path && File.Exists(path) ? path : null;
+
+    /// <summary>
+    /// Asks Windows ML, through the helper, to install every GPU provider it certifies for this machine. Windows
+    /// downloads and installs a missing one machine-wide. Call before <see cref="Registered"/>.
+    /// </summary>
+    /// <returns>Null on success, or why it failed.</returns>
+    public static async Task<string?> InstallAsync(Action<string> log, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows())
+            return "GPU providers are installed through Windows ML, which only Windows has";
+        if (Helper is not { } helper)
+            return "this build of docket does not carry the Windows ML helper";
+
+        var start = new System.Diagnostics.ProcessStartInfo(helper, "install")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var errors = process.StandardError.ReadToEndAsync(ct);
+        while (await process.StandardOutput.ReadLineAsync(ct) is { } line)
+            log(line.Replace("\t", " ", StringComparison.Ordinal));
+        await process.WaitForExitAsync(ct);
+        var stderr = (await errors).Trim();
+        return process.ExitCode == 0 ? null : $"the Windows ML helper exited {process.ExitCode}{(stderr.Length > 0 ? ": " + stderr : "")}";
+    }
 
     /// <summary>The providers registered with ONNX Runtime in this process. Registers them on first use.</summary>
     public static IReadOnlyList<string> Registered => registered.Value;

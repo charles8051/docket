@@ -275,7 +275,10 @@ doc, of nothing, or of a superseded decision is not audited.
   the size and source. A downloaded file whose hash differs is deleted and the run exits 2. The session asks ONNX Runtime
   to prefer a GPU, and ONNX Runtime picks among the execution providers the shipped package carries. On Windows,
   docket also registers the GPU providers Windows ML has installed on the machine: NVIDIA's TensorRT-RTX, found by
-  its package family. docket does not install them; any app that uses Windows ML can. With one registered, the
+  its package family. `--install-gpu` asks Windows ML to install every GPU provider it certifies for the machine,
+  through `docket-winml`, a helper that ships beside docket in the tool package. Windows installs a missing one
+  machine-wide; NVIDIA's takes about 270 MB. docket cannot reference Windows ML itself, because a dotnet tool cannot
+  target the Windows-only framework it needs. The single-file release builds do not carry the helper. With one registered, the
   default model is `coderankembed-fp32`, because TensorRT-RTX cannot run the int8 export's quantized operators. The
   output names the providers ONNX Runtime could choose from, since it does not report its pick. A session that cannot open under that policy opens on
   the CPU, and the output says so. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
