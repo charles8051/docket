@@ -272,7 +272,8 @@ embedder: `onnx`, `local` or `openrouter`. `--embed-model` picks the model.
   that is missing or does not match is fetched only with `--download-model`; without it the run exits 2 and names
   the size and source. A downloaded file whose hash differs is deleted and the run exits 2. The session asks ONNX Runtime
   to prefer a GPU, and ONNX Runtime picks among the execution providers the shipped package carries. The output names
-  them. A session that cannot open under that policy opens on the CPU. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
+  those choices, since ONNX Runtime does not report its pick. A session that cannot open under that policy opens on
+  the CPU, and the output says so. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
   the model budget goes to citations that are right.
 - **`local`** is an OpenAI-compatible server on this machine at `--embed-endpoint` (default
   `http://localhost:1234/v1`, a loopback address only).

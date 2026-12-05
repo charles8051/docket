@@ -21,12 +21,13 @@ internal sealed class OnnxEmbedder : IEmbedder
 
     private OnnxEmbedder(EmbedModels.Model model, string dir)
     {
-        session = OpenSession(Path.Combine(dir, "model.onnx"));
+        (session, var policy) = OpenSession(Path.Combine(dir, "model.onnx"));
         tokenizer = BertTokenizer.Create(Path.Combine(dir, "vocab.txt"), new BertOptions { LowerCaseBeforeTokenization = true });
         maxTokens = model.MaxTokens;
         wantsTypeIds = session.InputMetadata.ContainsKey("token_type_ids");
         Model = model.Name;
-        Where = $"this machine: {Devices()}";
+        // ONNX Runtime does not say which provider a policy chose, so the output names the choices, not the pick.
+        Where = policy ? $"this machine, choosing among {Devices()}" : "this machine, CPU";
     }
 
     /// <summary>
@@ -34,21 +35,22 @@ internal sealed class OnnxEmbedder : IEmbedder
     /// carries, so the GPU it can use depends on the platform; elsewhere the policy settles on the CPU. A session the
     /// policy cannot open is opened again with the defaults, which run on the CPU.
     /// </summary>
-    private static InferenceSession OpenSession(string path)
+    /// <returns>The session, and whether it opened under the policy rather than on the CPU defaults.</returns>
+    private static (InferenceSession Session, bool Policy) OpenSession(string path)
     {
         try
         {
             using var options = new SessionOptions();
             options.SetEpSelectionPolicy(ExecutionProviderDevicePolicy.PREFER_GPU);
-            return new InferenceSession(path, options);
+            return (new InferenceSession(path, options), true);
         }
         catch (OnnxRuntimeException)
         {
-            return new InferenceSession(path);
+            return (new InferenceSession(path), false);
         }
     }
 
-    /// <summary>The execution providers and devices ONNX Runtime can choose from, for the run's output.</summary>
+    /// <summary>The execution providers and devices the policy could choose from, for the run's output.</summary>
     private static string Devices()
     {
         try
