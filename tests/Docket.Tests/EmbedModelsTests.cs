@@ -63,4 +63,28 @@ public sealed class EmbedModelsTests
             [new("model.onnx", "https://huggingface.co/x/resolve/0000000000000000/model.onnx", new string('0', 64), 1)], 8);
         (await ModelCache.UnverifiedAsync(missing, CancellationToken.None)).Should().ContainSingle();
     }
+
+    [Fact]
+    public async Task A_cached_file_changed_in_place_is_unverified()
+    {
+        var dir = Directory.CreateTempSubdirectory("docket-model-").FullName;
+        try
+        {
+            var bytes = "vocab"u8.ToArray();
+            var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+            var model = new EmbedModels.Model("tampered", "0000000000000000", "MIT",
+                [new("vocab.txt", "https://huggingface.co/x/resolve/0000000000000000/vocab.txt", sha, bytes.Length)], 8);
+            var path = Path.Combine(dir, "vocab.txt");
+
+            await File.WriteAllBytesAsync(path, bytes);
+            (await ModelCache.UnverifiedAsync(model, dir, CancellationToken.None)).Should().BeEmpty();
+
+            await File.WriteAllBytesAsync(path, "vocaB"u8.ToArray());
+            (await ModelCache.UnverifiedAsync(model, dir, CancellationToken.None)).Should().ContainSingle();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

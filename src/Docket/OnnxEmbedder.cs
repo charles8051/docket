@@ -131,12 +131,15 @@ internal static class ModelCache
 
     /// <summary>The files that are missing or whose SHA-256 differs from the catalog. Empty means the model may be
     /// loaded. A cached file is hashed here on every run, so one changed in place is never loaded.</summary>
-    public static async Task<IReadOnlyList<EmbedModels.File>> UnverifiedAsync(EmbedModels.Model model, CancellationToken ct)
+    public static Task<IReadOnlyList<EmbedModels.File>> UnverifiedAsync(EmbedModels.Model model, CancellationToken ct) =>
+        UnverifiedAsync(model, Directory(model), ct);
+
+    internal static async Task<IReadOnlyList<EmbedModels.File>> UnverifiedAsync(EmbedModels.Model model, string dir, CancellationToken ct)
     {
         var bad = new List<EmbedModels.File>();
         foreach (var file in model.Files)
         {
-            var path = Path.Combine(Directory(model), file.Name);
+            var path = Path.Combine(dir, file.Name);
             if (new FileInfo(path) is not { Exists: true } info || info.Length != file.Size || await HashAsync(path, ct) != file.Sha256)
                 bad.Add(file);
         }
@@ -154,7 +157,8 @@ internal static class ModelCache
         {
             var target = Path.Combine(dir, file.Name);
             log($"downloading {file.Name} ({file.Size / 1_000_000.0:0.0} MB) from {new Uri(file.Url).Host}");
-            var part = target + ".part";
+            // A staging file of its own, so a concurrent run cannot write into the file this run hashed.
+            var part = $"{target}.{Guid.NewGuid():N}.part";
             using (var response = await http.GetAsync(file.Url, HttpCompletionOption.ResponseHeadersRead, ct))
             {
                 response.EnsureSuccessStatusCode();
