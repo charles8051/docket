@@ -7,12 +7,13 @@ namespace Docket;
 /// Shell for <c>docket audit</c>. Selects the citations to audit, then runs two checks:
 /// <list type="bullet">
 /// <item><c>cite</c>: embeds the decisions and the citing code, ranks each cited decision against its doc's other
-/// decisions (<see cref="CitationFit"/>), and asks the model which of two decisions the code carries out only for the
-/// citations the embedder placed closer to a sibling. The embedder is the cheap pass over every citation; the model
-/// sees only its hits.</item>
+/// decisions (<see cref="CitationFit"/>), and reports the citations the embedder placed closer to a sibling. With a
+/// hosted model, the model is asked which of the two decisions the code carries out, and only its answers are
+/// reported. The embedder is the cheap pass over every citation; the model sees only its hits.</item>
 /// <item><c>drift</c>: asks the model whether the code around each citation does what its decision says.</item>
 /// </list>
-/// The model calls share one budget, <c>--limit</c>, spent on <c>cite</c> first because its questions are targeted.
+/// By default nothing leaves the machine: the embedder runs in-process and no model is asked. The model calls share
+/// one budget, <c>--limit</c>, spent on <c>cite</c> first because its questions are targeted.
 /// </summary>
 internal static class AuditCommand
 {
@@ -83,21 +84,24 @@ internal static class AuditCommand
             return Fail("no code is read for citations; set `citations` in .docket.json");
 
         // Hosted submission is opt-in per run: decision text and source code leave the machine.
-        if (s.Hosted != "openrouter")
-            return Fail("sends decision text and source code to a hosted model; pass --hosted openrouter to allow it");
-
-        var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
-        if (string.IsNullOrWhiteSpace(key))
-            return Fail("OPENROUTER_API_KEY is not set");
-
+        if (s.Hosted is not null and not "openrouter")
+            return Fail($"--hosted {s.Hosted}: only openrouter is known");
+        var hosted = s.Hosted is not null;
         var runCite = s.Checks.Contains("cite");
         var runDrift = s.Checks.Contains("drift");
-        if (runCite && s.Embed is null)
-            return Fail("the cite check needs an embedder; pass --embed onnx, local or openrouter");
+        if (!hosted && runDrift)
+            return Fail("the drift check asks a hosted model; pass --hosted openrouter to allow it");
+        if (!hosted && runCite && s.Embed == "openrouter")
+            return Fail("--embed openrouter sends decision text and source code to a hosted embedder; pass --hosted openrouter to allow it");
 
-        Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
+        var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        if (hosted && string.IsNullOrWhiteSpace(key))
+            return Fail("OPENROUTER_API_KEY is not set");
+
+        if (hosted)
+            Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
         var budget = s.Limit ?? int.MaxValue;
-        using var client = new OpenRouter(key, s.Model);
+        using var client = hosted ? new OpenRouter(key!, s.Model) : null;
         var usage = new List<Usage>();
         var embedCost = 0.0;
 
@@ -156,7 +160,7 @@ internal static class AuditCommand
                 try
                 {
                     embedder = s.Embed == "openrouter"
-                        ? HttpEmbedder.OpenRouter(key, s.EmbedModel ?? "mistralai/codestral-embed-2505")
+                        ? HttpEmbedder.OpenRouter(key!, s.EmbedModel ?? "mistralai/codestral-embed-2505")
                         : HttpEmbedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or UriFormatException)
@@ -210,6 +214,15 @@ internal static class AuditCommand
 
             var flagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > s.CiteMargin).OrderByDescending(f => f.Margin).ToList();
             citeFlagged = flagged.Count;
+            if (client is null)
+            {
+                // No model to ask: the ranking is the finding, strongest first.
+                foreach (var f in flagged)
+                    Console.WriteLine(CitationFit.RenderFlag(f));
+                Console.WriteLine($"cite: {flagged.Count} of {fits.Count} citations sit closer to another decision");
+                return 0;
+            }
+
             var asked = flagged.Take(budget).ToList();
             budget -= asked.Count;
             citeAsked = asked.Count;
@@ -248,7 +261,7 @@ internal static class AuditCommand
             if (pairs.Count < found)
                 Console.Error.WriteLine($"docket audit: drift: {found - pairs.Count} pair(s) skipped by --limit; narrow by path or --since, or pass --limit all");
 
-            var verdicts = await Ask(client, pairs,
+            var verdicts = await Ask(client!, pairs,
                 p => (Audit.SystemPrompt, Audit.UserPrompt(p)),
                 Audit.ParseVerdict,
                 msg => new Audit.Verdict(Audit.Agreement.Unsure, 0, msg),
@@ -265,6 +278,8 @@ internal static class AuditCommand
             Console.WriteLine();
         }
 
+        if (client is null)
+            return 0;
         var cost = usage.Sum(u => u.Cost) + embedCost;
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000} (embedding ${embedCost:0.0000})"));

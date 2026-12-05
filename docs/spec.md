@@ -256,13 +256,15 @@ doc, of nothing, or of a superseded decision is not audited.
 - **`cite`** finds citations that name the wrong decision. An embedding model embeds every live decision in the
   cited docs and the 3 lines before and 30 after each citation, with the citation markers removed. For each citation,
   the cited decision is ranked against the other live decisions in its doc by cosine similarity. A decision cited
-  inside the same snippet is not ranked against it. When another decision beats the cited one by more than
-  `--cite-margin` (default 0.05), the model is shown the code and both decisions and asked which one the code carries
-  out: cited, other, both or neither. Only an answer of `other` is reported, as `CITE` with the cited decision and the one that backs the statement. The embedder judges topic,
+  inside the same snippet is not ranked against it. A citation is flagged when another decision beats the cited one
+  by more than `--cite-margin` (default 0.05). Without `--hosted`, every flagged citation is reported, closest
+  sibling first by margin, as `CLOSER (+margin) cited -> sibling "title"`. With `--hosted`, the model is shown the
+  code and both decisions and asked which one the code carries out: cited, other, both or neither. Only an answer of
+  `other` is reported, as `CITE` with the cited decision and the one that backs the statement. The embedder judges topic,
   not agreement, so it cannot find drift, and drifted code still ranks its own decision first.
 
-`--check drift` and `--check cite` choose the checks. By default `drift` runs, and `cite` too when `--embed` names an
-embedder: `onnx`, `local` or `openrouter`. `--embed-model` picks the model.
+`--check drift` and `--check cite` choose the checks. By default `cite` runs, and `drift` too with `--hosted`.
+`--embed` picks the embedder: `onnx` (the default), `local` or `openrouter`. `--embed-model` picks the model.
 
 - **`onnx`** runs a catalogued model inside docket with ONNX Runtime. The default and only model family is
   `coderankembed`, nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. Each
@@ -282,7 +284,8 @@ embedder: `onnx`, `local` or `openrouter`. `--embed-model` picks the model.
 Each model gets the input prefixes it was trained with. CodeRankEmbed takes its query prefix on the decision and none
 on the code. Nomic's text embedders take `search_document:` on the decision and `search_query:` on the code.
 
-Hosted submission is opt-in per run: without `--hosted openrouter` the command exits 2. The key comes from
+By default nothing leaves the machine: `cite` embeds in-process and no model is asked. Hosted submission is opt-in
+per run with `--hosted openrouter`; `drift` and `--embed openrouter` exit 2 without it. The key comes from
 `OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
 spent on `cite` first: by default 25, and the output reports how many were skipped. `--limit <n>` changes the cap and
 `--limit all` removes it. `--limit` does not cap embedding: every selected citation is embedded. With
@@ -290,8 +293,9 @@ spent on `cite` first: by default 25, and the output reports how many were skipp
 exits 2 when the estimate is over `--embed-limit` (default 1000000; `all` removes it). Paths and `--since` shrink the
 selection. Paths narrow the audit to those files, and
 `--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
-tokens used and the cost OpenRouter reported. The exit code is 0 whatever the verdicts, or 2 when `citations` is not
-set, the key is missing, hosted submission was not allowed, `cite` has no embedder, the embedding estimate is over
+tokens used and the cost OpenRouter reported, when a hosted model was used. The exit code is 0 whatever the
+verdicts, or 2 when `citations` is not set, the key is missing, a hosted check ran without `--hosted`, the embedding
+estimate is over
 `--embed-limit`, the onnx model is missing or fails its hash, or the embedder fails.
 See [[prose-drift-audit]] for the design.
 
