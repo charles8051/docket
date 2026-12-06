@@ -57,6 +57,16 @@ public sealed class OnnxTokenizerTests : IDisposable
     }
 
     [Fact]
+    public void A_byte_level_tokenizer_without_the_split_pattern_is_refused()
+    {
+        Write(preTokenizer: new { type = "ByteLevel", add_prefix_space = false, trim_offsets = true, use_regex = false });
+
+        var open = () => OnnxTokenizer.Open(_dir);
+
+        open.Should().Throw<InvalidDataException>().WithMessage("*GPT-2 split*");
+    }
+
+    [Fact]
     public void A_vocab_file_is_read_as_lower_cased_word_pieces()
     {
         File.WriteAllLines(Path.Combine(_dir, "vocab.txt"), ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "hello"]);

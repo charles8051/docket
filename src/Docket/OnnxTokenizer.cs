@@ -79,7 +79,9 @@ internal abstract class OnnxTokenizer
             var model = root.GetProperty("model");
             Require(model.GetProperty("type").GetString() == "BPE", path, "model is not BPE");
             Require(root.GetProperty("pre_tokenizer") is var pre && pre.GetProperty("type").GetString() == "ByteLevel"
-                && !pre.GetProperty("add_prefix_space").GetBoolean(), path, "pre-tokenizer is not byte-level without a prefix space");
+                && !pre.GetProperty("add_prefix_space").GetBoolean()
+                && (!pre.TryGetProperty("use_regex", out var regex) || regex.GetBoolean()),
+                path, "pre-tokenizer is not byte-level with the GPT-2 split and no prefix space");
             Require(root.GetProperty("normalizer") is { ValueKind: JsonValueKind.Object } normalizer
                 && normalizer.GetProperty("type").GetString() == "NFC", path, "normalizer is not NFC");
 
