@@ -257,7 +257,8 @@ doc, of nothing, or of a superseded decision is not audited.
   cited docs and the 3 lines before and 30 after each citation, with the citation markers removed. For each citation,
   the cited decision is ranked against the other live decisions in its doc by cosine similarity. A decision cited
   inside the same snippet is not ranked against it. A citation is flagged when another decision beats the cited one
-  by more than `--cite-margin` (default 0.05). Without `--hosted`, every flagged citation is reported, closest
+  by more than `--cite-margin`. Each catalogued model has its own default: 0.025 for `gte-modernbert`, 0.05 for
+  `coderankembed` and for models behind an embeddings API. Without `--hosted`, every flagged citation is reported, closest
   sibling first by margin, as `CLOSER (+margin) cited -> sibling "title"`. With `--hosted`, the model is shown the
   code and both decisions and asked which one the code carries out: cited, other, both or neither. Only an answer of
   `other` is reported, as `CITE` with the cited decision and the one that backs the statement. The embedder judges topic,
@@ -266,8 +267,11 @@ doc, of nothing, or of a superseded decision is not audited.
 `--check drift` and `--check cite` choose the checks. By default `cite` runs, and `drift` too with `--hosted`.
 `--embed` picks the embedder: `onnx` (the default), `local` or `openrouter`. `--embed-model` picks the model.
 
-- **`onnx`** runs a catalogued model inside docket with ONNX Runtime. The default and only model family is
-  `coderankembed`, nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. Each
+- **`onnx`** runs a catalogued model inside docket with ONNX Runtime. The default is `coderankembed`,
+  nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. `gte-modernbert`,
+  Alibaba-NLP's gte-modernbert-base (Apache-2.0), is also catalogued: an int8 export of 150 MB, or
+  `gte-modernbert-fp32` at 596 MB. A model ships a BERT `vocab.txt` or a byte-level BPE `tokenizer.json` of the GPT-2
+  kind; docket reads both and refuses a `tokenizer.json` of any other shape. Each
   catalog entry pins a repository revision and the SHA-256 of every file. The model lives in the per-user cache
   (`%LOCALAPPDATA%\docket\models` on Windows, `$XDG_CACHE_HOME/docket/models` or `~/.cache/docket/models`
   elsewhere; `DOCKET_MODEL_CACHE` overrides both). Every run hashes the cached files before loading them. A file
@@ -282,12 +286,14 @@ doc, of nothing, or of a superseded decision is not audited.
   default model is `coderankembed-fp32`, because TensorRT-RTX cannot run the int8 export's quantized operators. The
   output names the providers ONNX Runtime could choose from, since it does not report its pick. A session that cannot open under that policy opens on
   the CPU, and the output says so. Nothing embedded leaves the machine. CodeRankEmbed ranks less sharply than codestral-embed, so more of
-  the model budget goes to citations that are right.
+  the model budget goes to citations that are right. gte-modernbert's flags at its margin are about as often right as
+  CodeRankEmbed's at 0.05, but the two flag different citations. A citation both flag is far more often wrong than one
+  only a single model flags.
 - **`local`** is an OpenAI-compatible server on this machine at `--embed-endpoint` (default
   `http://localhost:1234/v1`, a loopback address only).
 - **`openrouter`** embeds through OpenRouter (default `mistralai/codestral-embed-2505`).
 
-Each model gets the input prefixes it was trained with. CodeRankEmbed takes its query prefix on the decision and none
+Each model gets the input prefixes it was trained with. gte-modernbert takes none. CodeRankEmbed takes its query prefix on the decision and none
 on the code. Nomic's text embedders take `search_document:` on the decision and `search_query:` on the code.
 
 By default nothing leaves the machine: `cite` embeds in-process and no model is asked. Hosted submission is opt-in

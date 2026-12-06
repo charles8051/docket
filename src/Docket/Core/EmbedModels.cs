@@ -11,7 +11,10 @@ public static class EmbedModels
 
     /// <param name="Revision">The source repository's commit, part of the cache path so a new pin never reuses old files.</param>
     /// <param name="MaxTokens">Tokens embedded per text, special tokens included; the rest is cut.</param>
-    public sealed record Model(string Name, string Revision, string License, IReadOnlyList<File> Files, int MaxTokens)
+    /// <param name="CiteMargin">How far another decision must beat the cited one before the citation is flagged.
+    /// Models spread their similarities differently, so each gets its own.</param>
+    public sealed record Model(string Name, string Revision, string License, IReadOnlyList<File> Files, int MaxTokens,
+        double CiteMargin = DefaultCiteMargin)
     {
         public long Size => Files.Sum(f => f.Size);
     }
@@ -26,14 +29,20 @@ public static class EmbedModels
     /// export's dynamically quantized operators and leave the whole graph on the CPU, so the GPU gets fp32.</summary>
     public const string GpuDefault = "coderankembed-fp32";
 
+    /// <summary>The cite margin for a model docket does not catalog, such as one behind an embeddings API.</summary>
+    public const double DefaultCiteMargin = 0.05;
+
     public static string DefaultFor(bool gpu) => gpu ? GpuDefault : Default;
 
     private const string Vocab = "https://huggingface.co/nomic-ai/CodeRankEmbed/resolve/3c4b60807d71f79b43f3c4363786d9493691f8b1/vocab.txt";
     private const string VocabSha = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3";
 
     /// <summary>
-    /// nomic-ai/CodeRankEmbed (MIT) exported to ONNX by third parties. The tokenizer vocabulary comes from nomic-ai's
-    /// own repository. The int8 export is the default: a quarter of the download. Its flags mostly match fp32's.
+    /// nomic-ai/CodeRankEmbed (MIT), the default, exported to ONNX by third parties with the tokenizer vocabulary from
+    /// nomic-ai's own repository. Alibaba-NLP/gte-modernbert-base (Apache-2.0) is an alternative whose flags were about
+    /// as often right; the two flag different citations. Its margin is half CodeRankEmbed's, which flags about as
+    /// many. Each int8 export is a quarter of its fp32 download; gte's int8 export loses more against fp32 than
+    /// CodeRankEmbed's does.
     /// </summary>
     public static readonly IReadOnlyList<Model> Catalog =
     [
@@ -49,7 +58,24 @@ public static class EmbedModels
                 "a5454ae55b5ee6888b8f59f30c645c9da1c6ac887627b84dc62b30064bce9546", 547_715_715),
             new("vocab.txt", Vocab, VocabSha, 231_508),
         ], MaxTokens: 1024),
+        new("gte-modernbert", "e7f32e3c00f91d699e8c43b53106206bcc72bb22", "Apache-2.0",
+        [
+            new("model.onnx", $"{Gte}/onnx/model_int8.onnx", "bae96b276d342bf86eeee07c1bdbc0c75bb82bf4033941aab7fabc1e33ee3b44", 150_218_016),
+            new("tokenizer.json", $"{Gte}/tokenizer.json", GteTokenizerSha, 3_583_228),
+        ], MaxTokens: 1024, CiteMargin: 0.025),
+        new("gte-modernbert-fp32", "e7f32e3c00f91d699e8c43b53106206bcc72bb22", "Apache-2.0",
+        [
+            new("model.onnx", $"{Gte}/onnx/model.onnx", "947f31df7effaeec4edb57c50e4ed7e0f2034d9336063f92615b92e3e0d24d78", 596_392_315),
+            new("tokenizer.json", $"{Gte}/tokenizer.json", GteTokenizerSha, 3_583_228),
+        ], MaxTokens: 1024, CiteMargin: 0.025),
     ];
+
+    /// <summary>Alibaba-NLP/gte-modernbert-base (Apache-2.0), with the ONNX exports in its own repository.</summary>
+    private const string Gte = "https://huggingface.co/Alibaba-NLP/gte-modernbert-base/resolve/e7f32e3c00f91d699e8c43b53106206bcc72bb22";
+    private const string GteTokenizerSha = "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30";
+
+    /// <summary>The cite margin for a model, by name; <see cref="DefaultCiteMargin"/> for one not in the catalog.</summary>
+    public static double CiteMarginFor(string model) => Find(model)?.CiteMargin ?? DefaultCiteMargin;
 
     public static Model? Find(string name) =>
         Catalog.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -63,6 +89,8 @@ public static class EmbedModels
     {
         if (model.Contains("coderankembed", StringComparison.OrdinalIgnoreCase))
             return new("Represent this query for searching relevant code: ", "");
+        if (model.Contains("embeddinggemma", StringComparison.OrdinalIgnoreCase))
+            return new("task: code retrieval | query: ", "title: none | text: ");
         if (model.Contains("nomic", StringComparison.OrdinalIgnoreCase))
             return new("search_document: ", "search_query: ");
         return new("", "");

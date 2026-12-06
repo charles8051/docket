@@ -23,6 +23,27 @@ public sealed class EmbedModelsTests
         EmbedModels.Find("CodeRankEmbed")!.Name.Should().Be("coderankembed");
 
     [Fact]
+    public void Each_catalogued_model_carries_its_own_cite_margin()
+    {
+        EmbedModels.CiteMarginFor("gte-modernbert").Should().Be(0.025);
+        EmbedModels.CiteMarginFor("GTE-ModernBERT-fp32").Should().Be(0.025);
+        EmbedModels.CiteMarginFor("coderankembed").Should().Be(0.05);
+    }
+
+    [Fact]
+    public void A_model_outside_the_catalog_gets_the_default_cite_margin() =>
+        EmbedModels.CiteMarginFor("mistralai/codestral-embed-2505").Should().Be(EmbedModels.DefaultCiteMargin);
+
+    [Fact]
+    public void Gte_modernbert_takes_no_prefixes() =>
+        EmbedModels.PrefixesFor("gte-modernbert").Should().Be(new EmbedModels.Prefixes("", ""));
+
+    [Fact]
+    public void EmbeddingGemma_takes_its_code_retrieval_prompts() =>
+        EmbedModels.PrefixesFor("embeddinggemma-2").Should().Be(
+            new EmbedModels.Prefixes("task: code retrieval | query: ", "title: none | text: "));
+
+    [Fact]
     public void An_unknown_model_is_not_found() =>
         EmbedModels.Find("no-such-model").Should().BeNull();
 
@@ -31,7 +52,8 @@ public sealed class EmbedModelsTests
     {
         foreach (var model in EmbedModels.Catalog)
         {
-            model.Files.Select(f => f.Name).Should().BeEquivalentTo(["model.onnx", "vocab.txt"]);
+            model.Files.Select(f => f.Name).Should().Contain("model.onnx").And.HaveCount(2)
+                .And.ContainSingle(n => n == "vocab.txt" || n == "tokenizer.json");
             foreach (var file in model.Files)
             {
                 file.Url.Should().StartWith("https://huggingface.co/").And.Contain("/resolve/").And.NotContain("/resolve/main/");

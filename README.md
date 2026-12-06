@@ -201,6 +201,7 @@ decision against the others in its doc, and lists the citations whose code sits 
 leaves the machine. The first run needs `--download-model` to fetch the 139 MB model into the per-user cache. On
 Windows with NVIDIA's TensorRT-RTX provider installed through Windows ML, it runs on the GPU with the 548 MB fp32
 model instead. `--install-gpu` has Windows ML install that provider, machine-wide, on a machine that supports it.
+`--embed-model gte-modernbert` runs Alibaba-NLP's gte-modernbert-base, which flags different citations.
 
 Most flags are citations a reader would keep. Whoever reads them, usually the agent that ran the audit, fixes the
 wrong ones and records the rest: with `reviewed` set in `.docket.json`,

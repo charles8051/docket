@@ -2,12 +2,11 @@ using System.Security.Cryptography;
 using Docket.Core;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using Microsoft.ML.Tokenizers;
 
 namespace Docket;
 
 /// <summary>
-/// Shell: runs a catalogued BERT-family embedder on this machine with ONNX Runtime. Nothing it embeds leaves the
+/// Shell: runs a catalogued encoder embedder on this machine with ONNX Runtime. Nothing it embeds leaves the
 /// machine. The vector is the classification token's final hidden state, scaled to unit length.
 /// </summary>
 internal sealed class OnnxEmbedder : IEmbedder
@@ -15,14 +14,14 @@ internal sealed class OnnxEmbedder : IEmbedder
     private const int Batch = 16;
 
     private readonly InferenceSession session;
-    private readonly BertTokenizer tokenizer;
+    private readonly OnnxTokenizer tokenizer;
     private readonly int maxTokens;
     private readonly bool wantsTypeIds;
 
     private OnnxEmbedder(EmbedModels.Model model, string dir)
     {
         (session, var policy) = OpenSession(Path.Combine(dir, "model.onnx"));
-        tokenizer = BertTokenizer.Create(Path.Combine(dir, "vocab.txt"), new BertOptions { LowerCaseBeforeTokenization = true });
+        tokenizer = OnnxTokenizer.Open(dir);
         maxTokens = model.MaxTokens;
         wantsTypeIds = session.InputMetadata.ContainsKey("token_type_ids");
         Model = model.Name;
@@ -96,11 +95,7 @@ internal sealed class OnnxEmbedder : IEmbedder
         return (vectors, 0);
     }
 
-    private long[] Encode(string text)
-    {
-        var body = tokenizer.EncodeToIds(text, maxTokens - 2, addSpecialTokens: false, out _, out _);
-        return [tokenizer.ClassificationTokenId, .. body.Select(i => (long)i), tokenizer.SeparatorTokenId];
-    }
+    private long[] Encode(string text) => tokenizer.Encode(text, maxTokens);
 
     private float[][] Run(long[][] batch)
     {
@@ -111,7 +106,7 @@ internal sealed class OnnxEmbedder : IEmbedder
         for (var b = 0; b < batch.Length; b++)
             for (var t = 0; t < width; t++)
             {
-                inputIds[b, t] = t < batch[b].Length ? batch[b][t] : tokenizer.PaddingTokenId;
+                inputIds[b, t] = t < batch[b].Length ? batch[b][t] : tokenizer.PaddingId;
                 mask[b, t] = t < batch[b].Length ? 1 : 0;
             }
 

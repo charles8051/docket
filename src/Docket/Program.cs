@@ -58,7 +58,8 @@ const string Usage = """
       --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
       --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
                              `all` for no cap); checked before anything is sent
-      --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.05)
+      --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.025 for
+                             gte-modernbert, 0.05 for every other model)
       --drift-only           audit: print only the pairs the model did not call agreeing
       --review               audit: record the finding this run reported at <path:line> as reviewed, so later runs do not
                              report it while its code and decisions are unchanged (repeatable; `all` for every finding).
@@ -103,7 +104,7 @@ var checks = new List<string>();
 string? embed = null;
 string? embedModel = null;
 var embedEndpoint = "http://localhost:1234/v1";
-var citeMargin = 0.05;
+double? citeMargin = null;
 long? embedLimit = 1_000_000;
 for (var i = 1; i < args.Length; i++)
 {

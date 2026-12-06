@@ -26,7 +26,7 @@ internal static class AuditCommand
         string? Embed,
         string? EmbedModel,
         string EmbedEndpoint,
-        double CiteMargin,
+        double? CiteMargin,
         long? EmbedLimit,
         bool DownloadModel = false,
         bool InstallGpu = false,
@@ -224,6 +224,7 @@ internal static class AuditCommand
             using var _ = embedder;
 
             var prefixes = EmbedModels.PrefixesFor(embedder.Model);
+            var citeMargin = s.CiteMargin ?? EmbedModels.CiteMarginFor(embedder.Model);
             Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
             if (s.Embed == "openrouter")
             {
@@ -264,7 +265,7 @@ internal static class AuditCommand
                 return Fail($"cite: {ex.Message}");
             }
 
-            var allFlagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > s.CiteMargin).OrderByDescending(f => f.Margin).ToList();
+            var allFlagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > citeMargin).OrderByDescending(f => f.Margin).ToList();
             var citeMatch = Reviews.Match(allFlagged, CiteFinding, entries.Where(e => e.Finding.Check == "cite"),
                 e => selectedPaths.Contains(e.Finding.Path));
             stale.AddRange(citeMatch.Stale);
