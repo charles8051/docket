@@ -99,7 +99,7 @@ public sealed class AuditCacheStoreTests : IDisposable
     {
         var key = Key("a");
         Store().WriteVector(key, [1f, 2f]);
-        var file = Directory.EnumerateFiles(_root, "*.f32", SearchOption.AllDirectories).Single();
+        var file = Directory.EnumerateFiles(_root, "*.vec", SearchOption.AllDirectories).Single();
         File.WriteAllBytes(file, [1, 2, 3]);
 
         Store().ReadVectors([key]).Should().BeEmpty();
@@ -111,7 +111,7 @@ public sealed class AuditCacheStoreTests : IDisposable
         var store = Store();
         store.WriteVector(Key("old"), [1f]);
         store.WriteVector(Key("used"), [2f]);
-        foreach (var file in Directory.EnumerateFiles(_root, "*.f32", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(_root, "*.vec", SearchOption.AllDirectories))
             File.SetLastWriteTimeUtc(file, _clock.Now.UtcDateTime - TimeSpan.FromDays(40));
 
         // A hit records its use, so the entry survives the sweep.
@@ -128,7 +128,7 @@ public sealed class AuditCacheStoreTests : IDisposable
         store.WriteVector(Key("a"), [1f]);
         store.Sweep().Should().Be(0);
 
-        foreach (var file in Directory.EnumerateFiles(_root, "*.f32", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(_root, "*.vec", SearchOption.AllDirectories))
             File.SetLastWriteTimeUtc(file, _clock.Now.UtcDateTime - TimeSpan.FromDays(40));
         store.Sweep().Should().Be(0);
 

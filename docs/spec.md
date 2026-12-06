@@ -350,8 +350,9 @@ A run keeps what it computed, so a later run does work only for citations whose 
 
 - **Embeddings.** Each vector is stored under a SHA-256 of an embedding version, where the embedder runs (`onnx`,
   `openrouter`, or the local endpoint), the model's name, its catalogued revision for an onnx model, and the exact text
-  embedded, prefix included. The version changes when docket changes how it turns text into a vector. A cached vector
-  with a value that is not finite is a miss. So is one of another length than the vectors the embedder produces in
+  embedded, prefix included. The version changes when docket changes how it turns text into a vector. Each vector is stored with its length and a
+  checksum, so a truncated or altered entry is a miss on every run. A cached vector with a value that is not finite is
+  a miss. So is one of another length than the vectors the embedder produces in
   this run, or, when every text is cached, than most of the model's cached vectors. A run
   embeds only the texts the cache lacks, each once. A model whose every text is cached is neither
   hash-checked nor loaded. The `--embed-limit` estimate counts only the texts to embed.

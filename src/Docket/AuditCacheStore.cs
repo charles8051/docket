@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -31,9 +30,9 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
 
     /// <summary>The vectors the cache holds for <paramref name="keys"/>.</summary>
     public IReadOnlyDictionary<string, float[]> ReadVectors(IEnumerable<string> keys) =>
-        Read(keys, "embed", ".f32", bytes => bytes.Length > 0 && bytes.Length % sizeof(float) == 0 ? MemoryMarshal.Cast<byte, float>(bytes).ToArray() : null);
+        Read(keys, "embed", ".vec", bytes => AuditCache.DecodeVector(bytes));
 
-    public void WriteVector(string key, float[] vector) => Write("embed", ".f32", key, MemoryMarshal.AsBytes(vector.AsSpan()).ToArray());
+    public void WriteVector(string key, float[] vector) => Write("embed", ".vec", key, AuditCache.EncodeVector(vector));
 
     /// <summary>The judge replies the cache holds for <paramref name="keys"/>.</summary>
     public IReadOnlyDictionary<string, string> ReadReplies(IEnumerable<string> keys) =>

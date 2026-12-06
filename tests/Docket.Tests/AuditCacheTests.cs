@@ -105,6 +105,29 @@ public sealed class AuditCacheTests
     }
 
     [Fact]
+    public void A_stored_vector_decodes_bit_for_bit() =>
+        Gen.Float.Array[0, 8].Sample(v =>
+            AuditCache.DecodeVector(AuditCache.EncodeVector(v))!.Select(BitConverter.SingleToInt32Bits)
+                .Should().Equal(v.Select(BitConverter.SingleToInt32Bits)));
+
+    [Fact]
+    public void A_truncated_stored_vector_does_not_decode() =>
+        Gen.Float.Array[1, 8].SelectMany(v => Gen.Int[1, AuditCache.EncodeVector(v).Length].Select(cut => (v, cut))).Sample(t =>
+        {
+            var bytes = AuditCache.EncodeVector(t.v);
+            AuditCache.DecodeVector(bytes.AsSpan(0, bytes.Length - t.cut)).Should().BeNull();
+        });
+
+    [Fact]
+    public void A_stored_vector_with_any_byte_changed_does_not_decode() =>
+        Gen.Float.Array[0, 8].SelectMany(v => Gen.Int[0, AuditCache.EncodeVector(v).Length - 1].SelectMany(i => Gen.Byte[1, 255].Select(x => (v, i, x)))).Sample(t =>
+        {
+            var bytes = AuditCache.EncodeVector(t.v);
+            bytes[t.i] ^= t.x;
+            AuditCache.DecodeVector(bytes).Should().BeNull();
+        });
+
+    [Fact]
     public void Given_the_embedder_s_length_a_cached_vector_of_another_is_not_used()
     {
         // The one cached vector is truncated; without the embedder's length it would be the modal one.

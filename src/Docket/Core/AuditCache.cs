@@ -81,6 +81,45 @@ public static class AuditCache
         return Convert.ToHexStringLower(sha.GetHashAndReset());
     }
 
+    private static ReadOnlySpan<byte> VectorMagic => "DKV1"u8;
+
+    private const int ChecksumLength = 8;
+
+    /// <summary>
+    /// A vector as stored: <c>DKV1</c>, the number of floats, the floats little-endian, then the first eight bytes of a
+    /// SHA-256 of everything before them. <see cref="DecodeVector"/> refuses anything else.
+    /// </summary>
+    public static byte[] EncodeVector(float[] vector)
+    {
+        var bytes = new byte[VectorMagic.Length + sizeof(int) + vector.Length * sizeof(float) + ChecksumLength];
+        var span = bytes.AsSpan();
+        VectorMagic.CopyTo(span);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span[VectorMagic.Length..], vector.Length);
+        var body = span[(VectorMagic.Length + sizeof(int))..^ChecksumLength];
+        for (var i = 0; i < vector.Length; i++)
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(body[(i * sizeof(float))..], vector[i]);
+        SHA256.HashData(span[..^ChecksumLength])[..ChecksumLength].CopyTo(span[^ChecksumLength..]);
+        return bytes;
+    }
+
+    /// <summary>The vector <see cref="EncodeVector"/> stored, or null when the bytes are truncated, altered or of
+    /// another format.</summary>
+    public static float[]? DecodeVector(ReadOnlySpan<byte> bytes)
+    {
+        var header = VectorMagic.Length + sizeof(int);
+        if (bytes.Length < header + ChecksumLength || !bytes.StartsWith(VectorMagic))
+            return null;
+        var count = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes[VectorMagic.Length..]);
+        if (count < 0 || (long)count * sizeof(float) != bytes.Length - header - ChecksumLength)
+            return null;
+        if (!SHA256.HashData(bytes[..^ChecksumLength]).AsSpan(0, ChecksumLength).SequenceEqual(bytes[^ChecksumLength..]))
+            return null;
+        var vector = new float[count];
+        for (var i = 0; i < count; i++)
+            vector[i] = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(bytes[(header + i * sizeof(float))..]);
+        return vector;
+    }
+
     /// <summary>The keys to compute: each key the cache lacks, once, in the order first seen.</summary>
     public static IReadOnlyList<string> Misses<T>(IReadOnlyList<string> keys, IReadOnlyDictionary<string, T> cached) =>
         keys.Where(k => !cached.ContainsKey(k)).Distinct(StringComparer.Ordinal).ToList();
