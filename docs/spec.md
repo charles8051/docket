@@ -267,6 +267,30 @@ doc, of nothing, or of a superseded decision is not audited.
 `--check drift` and `--check cite` choose the checks. By default `cite` runs, and `drift` too with `--hosted`.
 `--embed` picks the embedder: `onnx` (the default), `local` or `openrouter`. `--embed-model` picks the model.
 
+`--embed-model` also takes several models, comma-separated, such as `--embed-model coderankembed,gte-modernbert`.
+Each embeds every decision and citation in turn, with its own prefixes, and flags citations at its own catalogued
+margin. A citation's votes are the number of models that flag it. Models that rank alike still flag mostly different
+citations, and a citation several flag is far more often wrong, or worth citing as both, than one only a single model
+flags. With several models:
+
+- Every model is named before any embeds. A catalogued model that is missing or fails its hashes stops the run before
+  the first one embeds. A name given twice counts once.
+- `--min-agree <n>` reports only the citations at least `n` models flag (default 1). It exits 2 when `n` is more than
+  the models named. With `--hosted`, only those citations are put to the model, so `--min-agree 2` spends the budget
+  on the citations most likely wrong.
+- Citations come most votes first. Among equal votes, the greater mean strength comes first, where a flag's strength
+  is its margin divided by its model's cite margin. Then the lead's greater margin, then path, line and target.
+- The lead is the first model, in the order named, that flags the citation. Its closer sibling is the one reported,
+  put to the hosted model, and recorded by `--review`. Changing the order of the models can change the lead, and with
+  it the sibling a reviewed entry names.
+- Each citation is reported as `CLOSER votes of models (model +margin, ...) cited -> sibling "title"`, with a line
+  for each flagging model whose closer sibling differs from the lead's. The summary line adds how many citations each
+  number of models flags.
+- `--cite-margin` sets one margin for one model, and exits 2 with several. With `--embed openrouter` the token
+  estimate is multiplied by the number of models.
+
+One model reports exactly what it did before: the same citations, in the same order, in the same format.
+
 - **`onnx`** runs a catalogued model inside docket with ONNX Runtime. The default is `coderankembed`,
   nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. `gte-modernbert`,
   Alibaba-NLP's gte-modernbert-base (Apache-2.0), is also catalogued: an int8 export of 150 MB, or

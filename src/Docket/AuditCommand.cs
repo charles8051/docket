@@ -35,7 +35,8 @@ internal static class AuditCommand
         IReadOnlyList<string>? Review = null,
         string? Note = null,
         string By = "human",
-        bool Prune = false
+        bool Prune = false,
+        int MinAgree = 1
     );
 
     private const int Parallelism = 4;
@@ -152,151 +153,141 @@ internal static class AuditCommand
             var docs = sites.Select(x => all.First(c => c.Decision.Id == x.Citation.Target).Decision.DocId).ToHashSet(StringComparer.Ordinal);
             var candidates = all.Where(c => docs.Contains(c.Decision.DocId)).ToList();
 
-            IEmbedder embedder;
-            if (s.Embed == "onnx")
+            // Several models may rank the same citations; each embeds in turn and is released before the next loads.
+            var names = s.EmbedModel is null
+                ? [s.Embed switch
+                {
+                    "onnx" => EmbedModels.DefaultFor(GpuProviders.Registered.Count > 0),
+                    "openrouter" => "mistralai/codestral-embed-2505",
+                    _ => "text-embedding-nomic-embed-text-v1.5",
+                }]
+                : s.EmbedModel.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (names.Count == 0)
+                return Fail("cite: --embed-model names no model");
+            if (names.Count > 1 && s.CiteMargin is not null)
+                return Fail("cite: --cite-margin sets one margin; with several models each uses its own");
+            if (s.MinAgree > names.Count)
+                return Fail($"cite: --min-agree {s.MinAgree} is more than the {names.Count} model(s) named");
+
+            if (s.Embed == "onnx" && s.InstallGpu)
             {
-                if (s.InstallGpu)
-                {
-                    string? failure;
-                    try
-                    {
-                        failure = await GpuProviders.InstallAsync(m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
-                    }
-                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
-                    {
-                        failure = ex.Message;
-                    }
-
-                    if (failure is not null)
-                        return Fail($"cite: --install-gpu: {failure}");
-                }
-
-                var name = s.EmbedModel ?? EmbedModels.DefaultFor(GpuProviders.Registered.Count > 0);
-                if (EmbedModels.Find(name) is not { } model)
-                    return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
-                IReadOnlyList<EmbedModels.File> unverified;
+                string? failure;
                 try
                 {
-                    unverified = await ModelCache.UnverifiedAsync(model, CancellationToken.None);
+                    failure = await GpuProviders.InstallAsync(m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
                 {
-                    return Fail($"cite: {model.Name} could not be read: {ex.Message}");
+                    failure = ex.Message;
                 }
 
-                if (unverified.Count > 0)
-                {
-                    if (!s.DownloadModel)
-                        return Fail($"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)");
-                    try
-                    {
-                        await ModelCache.DownloadAsync(model, unverified, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException)
-                    {
-                        return Fail($"cite: download of {model.Name} failed: {ex.Message}");
-                    }
-                }
-
-                try
-                {
-                    embedder = OnnxEmbedder.Open(model);
-                }
-                catch (Exception ex) when (ex is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or InvalidOperationException)
-                {
-                    return Fail($"cite: {model.Name} did not load: {ex.Message}");
-                }
-            }
-            else
-            {
-                try
-                {
-                    embedder = s.Embed == "openrouter"
-                        ? HttpEmbedder.OpenRouter(key!, s.EmbedModel ?? "mistralai/codestral-embed-2505")
-                        : HttpEmbedder.Local(s.EmbedEndpoint, s.EmbedModel ?? "text-embedding-nomic-embed-text-v1.5");
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or UriFormatException)
-                {
-                    return Fail($"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
-                }
+                if (failure is not null)
+                    return Fail($"cite: --install-gpu: {failure}");
             }
 
-            using var _ = embedder;
-
-            var prefixes = EmbedModels.PrefixesFor(embedder.Model);
-            var citeMargin = s.CiteMargin ?? EmbedModels.CiteMarginFor(embedder.Model);
-            Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
             if (s.Embed == "openrouter")
             {
-                // Every selected citation is embedded, so --limit does not bound this spend; --embed-limit does. The
-                // estimate is four characters to a token, checked before anything is sent.
-                var tokens = (candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length)) / 4;
+                // Every selected citation is embedded by every model, so --limit does not bound this spend;
+                // --embed-limit does. The estimate is four characters to a token, checked before anything is sent.
+                var tokens = (candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length)) / 4 * names.Count;
                 if (s.EmbedLimit is { } cap && tokens > cap)
                     return Fail($"cite: about {tokens} tokens to embed on OpenRouter, over --embed-limit {cap}; narrow by path or --since, or raise --embed-limit");
                 Console.Error.WriteLine($"docket audit: cite: about {tokens} tokens of embedding, billed by OpenRouter");
             }
 
-            IReadOnlyList<CitationFit.Fit> fits;
-            try
+            var prepared = new List<EmbedModels.Model?>();
+            foreach (var name in names)
             {
-                var total = candidates.Count + sites.Count;
-                var shownTenth = 0;
-                var gate = new Lock();
-                void Progress(int done)
+                if (s.Embed != "onnx")
                 {
-                    // One line per tenth of the work, so a slow hosted run shows it is moving.
-                    lock (gate)
-                    {
-                        var tenth = done * 10 / total;
-                        if (tenth <= shownTenth)
-                            return;
-                        shownTenth = tenth;
-                        Console.Error.WriteLine($"docket audit: cite: embedded {done} of {total}");
-                    }
+                    prepared.Add(null);
+                    continue;
                 }
 
-                var (decisionVectors, c1) = await embedder.EmbedAsync([.. candidates.Select(c => prefixes.Decision + c.Text)], Progress, CancellationToken.None);
-                var (siteVectors, c2) = await embedder.EmbedAsync([.. sites.Select(x => prefixes.Code + x.Snippet)], d => Progress(candidates.Count + d), CancellationToken.None);
-                embedCost = c1 + c2;
-                fits = CitationFit.Score(sites, siteVectors, candidates, decisionVectors);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
-            {
-                return Fail($"cite: {ex.Message}");
+                var (ready, failure) = await PrepareAsync(s, name);
+                if (ready is null)
+                    return Fail(failure!);
+                prepared.Add(ready);
             }
 
-            var allFlagged = fits.Where(f => f.RankInDoc > 1 && f.Margin > citeMargin).OrderByDescending(f => f.Margin).ToList();
-            var citeMatch = Reviews.Match(allFlagged, CiteFinding, entries.Where(e => e.Finding.Check == "cite"),
+            var runs = new List<CiteAgreement.Run>();
+            for (var m = 0; m < names.Count; m++)
+            {
+                var (embedder, failed) = Open(s, names[m], prepared[m], key);
+                if (embedder is null)
+                    return Fail(failed!);
+                using var _ = embedder;
+
+                var prefixes = EmbedModels.PrefixesFor(embedder.Model);
+                var citeMargin = s.CiteMargin ?? EmbedModels.CiteMarginFor(embedder.Model);
+                var label = names.Count > 1 ? $"cite: {embedder.Model}" : "cite";
+                Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
+                try
+                {
+                    var total = candidates.Count + sites.Count;
+                    var shownTenth = 0;
+                    var gate = new Lock();
+                    void Progress(int done)
+                    {
+                        // One line per tenth of the work, so a slow hosted run shows it is moving.
+                        lock (gate)
+                        {
+                            var tenth = done * 10 / total;
+                            if (tenth <= shownTenth)
+                                return;
+                            shownTenth = tenth;
+                            Console.Error.WriteLine($"docket audit: {label}: embedded {done} of {total}");
+                        }
+                    }
+
+                    var (decisionVectors, c1) = await embedder.EmbedAsync([.. candidates.Select(c => prefixes.Decision + c.Text)], Progress, CancellationToken.None);
+                    var (siteVectors, c2) = await embedder.EmbedAsync([.. sites.Select(x => prefixes.Code + x.Snippet)], d => Progress(candidates.Count + d), CancellationToken.None);
+                    embedCost += c1 + c2;
+                    runs.Add(new CiteAgreement.Run(embedder.Model, citeMargin, CitationFit.Score(sites, siteVectors, candidates, decisionVectors)));
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+                {
+                    return Fail($"{label}: {ex.Message}");
+                }
+            }
+
+            var ranked = runs[0].Fits.Count;
+            var several = runs.Count > 1;
+            var allFlagged = CiteAgreement.Combine(runs, s.MinAgree);
+            var citeMatch = Reviews.Match(allFlagged, a => CiteFinding(a.Lead.Fit), entries.Where(e => e.Finding.Check == "cite"),
                 e => selectedPaths.Contains(e.Finding.Path));
             stale.AddRange(citeMatch.Stale);
             reviewedCount += citeMatch.Reviewed.Count;
             var flagged = citeMatch.Open.ToList();
             citeFlagged = flagged.Count;
             var reviewedNote = citeMatch.Reviewed.Count > 0 ? $"; {citeMatch.Reviewed.Count} more already reviewed" : "";
+            var agreement = several
+                ? $" by at least {s.MinAgree} of {runs.Count} models (every flag: {string.Join(", ", CiteAgreement.Tally(runs).Select(t => $"{t.Citations} by {t.Votes}"))})"
+                : "";
             if (client is null)
             {
-                // No model to ask: the ranking is the finding, strongest first.
-                foreach (var f in flagged)
+                // No model to ask: the ranking is the finding, most votes and then strongest first.
+                foreach (var a in flagged)
                 {
-                    Console.WriteLine(CitationFit.RenderFlag(f));
-                    reported.Add((f.Citation, CiteFinding(f)));
+                    Console.WriteLine(several ? CiteAgreement.Render(a) : CitationFit.RenderFlag(a.Lead.Fit));
+                    reported.Add((a.Citation, CiteFinding(a.Lead.Fit)));
                 }
 
-                Console.WriteLine($"cite: {flagged.Count} of {fits.Count} citations sit closer to another decision{reviewedNote}");
+                Console.WriteLine($"cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}{reviewedNote}");
                 return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
             }
 
             var asked = flagged.Take(budget).ToList();
             budget -= asked.Count;
             citeAsked = asked.Count;
-            Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {fits.Count} citations sit closer to another decision; asking {s.Model} about {asked.Count}");
+            Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}; asking {s.Model} about {asked.Count}");
 
             var lines = new Dictionary<string, string[]>(StringComparer.Ordinal);
-            foreach (var f in asked)
-                lines.TryAdd(f.Citation.Path, read(f.Citation.Path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r'));
+            foreach (var a in asked)
+                lines.TryAdd(a.Citation.Path, read(a.Citation.Path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r'));
 
             var verdicts = await Ask(client, asked,
-                f => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(f, Audit.CodeWindow(lines[f.Citation.Path], f.Citation.Line))),
+                a => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(a.Lead.Fit, Audit.CodeWindow(lines[a.Citation.Path], a.Citation.Line))),
                 Audit.ParseCitationVerdict,
                 msg => new Audit.CitationVerdict(Audit.Follows.Unsure, 0, msg),
                 usage);
@@ -306,8 +297,8 @@ internal static class AuditCommand
                 if (verdicts[i].Follows != Audit.Follows.Other)
                     continue;
                 citeFindings++;
-                Console.WriteLine(Audit.RenderCitation(asked[i], verdicts[i]));
-                reported.Add((asked[i].Citation, CiteFinding(asked[i])));
+                Console.WriteLine(Audit.RenderCitation(asked[i].Lead.Fit, verdicts[i]));
+                reported.Add((asked[i].Citation, CiteFinding(asked[i].Lead.Fit)));
             }
 
             Console.WriteLine(Count(verdicts.Select(v => v.Follows.ToString().ToLowerInvariant()),
@@ -367,6 +358,59 @@ internal static class AuditCommand
             "drift", p.Citation.Path, p.Decision.Id, null,
             Reviews.CodeHash(Lines(p.Citation.Path), p.Citation.Line, Audit.Before, Audit.After),
             Reviews.TextHash(p.DecisionText), null);
+    }
+
+    /// <summary>
+    /// Checks a catalogued onnx model against its pinned hashes, fetching what is missing with <c>--download-model</c>.
+    /// Every model is checked before any embeds, so a missing second model fails the run before the first one's work.
+    /// </summary>
+    private static async Task<(EmbedModels.Model? Model, string? Failure)> PrepareAsync(Settings s, string name)
+    {
+        if (EmbedModels.Find(name) is not { } model)
+            return (null, $"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
+        IReadOnlyList<EmbedModels.File> unverified;
+        try
+        {
+            unverified = await ModelCache.UnverifiedAsync(model, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"cite: {model.Name} could not be read: {ex.Message}");
+        }
+
+        if (unverified.Count == 0)
+            return (model, null);
+        if (!s.DownloadModel)
+            return (null, $"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)");
+        try
+        {
+            await ModelCache.DownloadAsync(model, unverified, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
+            return (model, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException)
+        {
+            return (null, $"cite: download of {model.Name} failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Opens the embedder for one model: a prepared onnx model, or a model behind an embeddings API. Null
+    /// with the reason when it cannot.</summary>
+    private static (IEmbedder? Embedder, string? Failure) Open(Settings s, string name, EmbedModels.Model? model, string? key)
+    {
+        try
+        {
+            if (model is not null)
+                return (OnnxEmbedder.Open(model), null);
+            return (s.Embed == "openrouter" ? HttpEmbedder.OpenRouter(key!, name) : HttpEmbedder.Local(s.EmbedEndpoint, name), null);
+        }
+        catch (Exception ex) when (model is not null && ex is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or InvalidOperationException)
+        {
+            return (null, $"cite: {model.Name} did not load: {ex.Message}");
+        }
+        catch (Exception ex) when (model is null && ex is InvalidOperationException or UriFormatException)
+        {
+            return (null, $"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
+        }
     }
 
     /// <summary>

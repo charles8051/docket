@@ -12,8 +12,8 @@ const string Usage = """
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
     docket audit    [--repo <dir>] [--hosted openrouter] [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
-                    [--embed-model <id>] [--embed-endpoint <url>] [--embed-limit <tokens|all>] [--cite-margin <x>] [--since <rev>] [--limit <n|all>]
-                    [--download-model] [--install-gpu] [--drift-only] [--review <path:line>|all]... [--note <why>] [--by <name>]
+                    [--embed-model <id>[,<id>...]] [--min-agree <n>] [--embed-endpoint <url>] [--embed-limit <tokens|all>]
+                    [--cite-margin <x>] [--since <rev>] [--limit <n|all>] [--download-model] [--install-gpu] [--drift-only] [--review <path:line>|all]... [--note <why>] [--by <name>]
                     [--prune] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
@@ -51,7 +51,11 @@ const string Usage = """
       --embed                audit: the embedder for `cite`: `onnx` (default; a catalogued model run in-process),
                              `local` (an OpenAI-compatible server on this machine) or `openrouter` (needs --hosted)
       --embed-model          audit: the embedding model (default: coderankembed for onnx,
-                             text-embedding-nomic-embed-text-v1.5 when local, mistralai/codestral-embed-2505 on OpenRouter)
+                             text-embedding-nomic-embed-text-v1.5 when local, mistralai/codestral-embed-2505 on OpenRouter).
+                             Several, comma-separated, each rank every citation with its own cite margin; citations more
+                             of them flag are listed first, with how many flag each
+      --min-agree            audit: with several embedding models, report, or ask the hosted model about, only the
+                             citations at least this many of them flag (default: 1)
       --download-model       audit: fetch the onnx model into the per-user cache if it is missing, checking its SHA-256
       --install-gpu          audit, Windows: have Windows ML install the GPU providers it certifies for this machine
                              (machine-wide; NVIDIA's is about 270 MB)
@@ -59,7 +63,7 @@ const string Usage = """
       --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
                              `all` for no cap); checked before anything is sent
       --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.025 for
-                             gte-modernbert, 0.05 for every other model)
+                             gte-modernbert, 0.05 for every other model); one model only
       --drift-only           audit: print only the pairs the model did not call agreeing
       --review               audit: record the finding this run reported at <path:line> as reviewed, so later runs do not
                              report it while its code and decisions are unchanged (repeatable; `all` for every finding).
@@ -105,6 +109,7 @@ string? embed = null;
 string? embedModel = null;
 var embedEndpoint = "http://localhost:1234/v1";
 double? citeMargin = null;
+var minAgree = 1;
 long? embedLimit = 1_000_000;
 for (var i = 1; i < args.Length; i++)
 {
@@ -163,6 +168,10 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--cite-margin" when verb == "audit" && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mg):
             citeMargin = mg;
+            i++;
+            break;
+        case "--min-agree" when verb == "audit" && i + 1 < args.Length && int.TryParse(args[i + 1], out var ma) && ma > 0:
+            minAgree = ma;
             i++;
             break;
         case "--drift-only" when verb == "audit":
@@ -252,7 +261,7 @@ try
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
                 embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu,
-                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed, review, note, by, prune);
+                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed, review, note, by, prune, minAgree);
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;
