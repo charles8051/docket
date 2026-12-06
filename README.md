@@ -220,6 +220,11 @@ output says how many it skipped. `--embed openrouter` embeds on OpenRouter inste
 (default 1000000 tokens, estimated and checked before anything is sent). Narrow the run with paths or
 `--since <rev>`, or pass `--limit all`.
 
+A run keeps each embedding and each model reply in the per-user cache, keyed by a hash of everything that shapes it.
+A later run embeds and asks only about citations whose code, decisions or model changed, so a repeat `--hosted` run
+is not billed again for the same questions. Entries unused for 30 days are removed. `--no-cache` bypasses the cache,
+and `DOCKET_AUDIT_CACHE` moves it.
+
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
 ## Use it without CI

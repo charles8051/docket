@@ -36,7 +36,8 @@ internal static class AuditCommand
         string? Note = null,
         string By = "human",
         bool Prune = false,
-        int MinAgree = 1
+        int MinAgree = 1,
+        string? CacheRoot = null
     );
 
     private const int Parallelism = 4;
@@ -142,6 +143,13 @@ internal static class AuditCommand
         var usage = new List<Usage>();
         var embedCost = 0.0;
 
+        // Vectors and judge replies from earlier runs, keyed by every input that shapes them. Never in the repository.
+        var cache = s.CacheRoot is null ? null : new AuditCacheStore(s.CacheRoot, TimeProvider.System);
+        var embedReused = 0;
+        var embedComputed = 0;
+        var repliesReused = 0;
+        var repliesAsked = 0;
+
         // cite: the embedder ranks every selected citation; the model is asked only about the ones it flags.
         var citeFindings = 0;
         var citeAsked = 0;
@@ -185,71 +193,121 @@ internal static class AuditCommand
                     return Fail($"cite: --install-gpu: {failure}");
             }
 
+            // Every model's texts are looked up before anything is embedded, so the token estimate and the model checks
+            // cover only what the cache lacks.
+            var source = s.Embed == "local" ? s.EmbedEndpoint : s.Embed!;
+            var plans = new List<EmbedPlan>();
+            foreach (var name in names)
+            {
+                var catalogued = s.Embed == "onnx" ? EmbedModels.Find(name) : null;
+                if (s.Embed == "onnx" && catalogued is null)
+                    return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
+                var modelName = catalogued?.Name ?? name;
+                var prefixes = EmbedModels.PrefixesFor(modelName);
+                List<string> texts = [.. candidates.Select(c => prefixes.Decision + c.Text), .. sites.Select(x => prefixes.Code + x.Snippet)];
+                var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued?.Revision, t)).ToList();
+                var cached = AuditCache.Usable(cache?.ReadVectors(keys) ?? new Dictionary<string, float[]>());
+                var textOf = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (var i = 0; i < keys.Count; i++)
+                    textOf.TryAdd(keys[i], texts[i]);
+                var misses = AuditCache.Misses(keys, cached);
+                plans.Add(new EmbedPlan(modelName, catalogued, keys, cached, [.. misses.Select(k => (k, textOf[k]))], textOf));
+                embedReused += keys.Count(cached.ContainsKey);
+                embedComputed += keys.Count - keys.Count(cached.ContainsKey);
+            }
+
             if (s.Embed == "openrouter")
             {
                 // Every selected citation is embedded by every model, so --limit does not bound this spend;
                 // --embed-limit does. The estimate is four characters to a token, checked before anything is sent.
-                var tokens = (candidates.Sum(c => (long)c.Text.Length) + sites.Sum(x => (long)x.Snippet.Length)) / 4 * names.Count;
+                var tokens = plans.Sum(p => p.Misses.Sum(m => (long)m.Text.Length)) / 4;
                 if (s.EmbedLimit is { } cap && tokens > cap)
                     return Fail($"cite: about {tokens} tokens to embed on OpenRouter, over --embed-limit {cap}; narrow by path or --since, or raise --embed-limit");
                 Console.Error.WriteLine($"docket audit: cite: about {tokens} tokens of embedding, billed by OpenRouter");
             }
 
-            var prepared = new List<EmbedModels.Model?>();
-            foreach (var name in names)
+            // A model whose every text is cached is neither checked nor loaded.
+            foreach (var plan in plans)
             {
-                if (s.Embed != "onnx")
-                {
-                    prepared.Add(null);
+                if (plan.Catalogued is null || plan.Misses.Count == 0)
                     continue;
-                }
-
-                var (ready, failure) = await PrepareAsync(s, name);
-                if (ready is null)
-                    return Fail(failure!);
-                prepared.Add(ready);
+                var failure = await PrepareAsync(s, plan.Catalogued);
+                if (failure is not null)
+                    return Fail(failure);
             }
 
             var runs = new List<CiteAgreement.Run>();
-            for (var m = 0; m < names.Count; m++)
+            foreach (var plan in plans)
             {
-                var (embedder, failed) = Open(s, names[m], prepared[m], key);
-                if (embedder is null)
-                    return Fail(failed!);
-                using var _ = embedder;
-
-                var prefixes = EmbedModels.PrefixesFor(embedder.Model);
                 // A catalogued margin fits the catalogued export; the same name behind an API gets the API default.
-                var citeMargin = s.CiteMargin ?? (s.Embed == "onnx" ? EmbedModels.CiteMarginFor(embedder.Model) : EmbedModels.DefaultCiteMargin);
-                var label = names.Count > 1 ? $"cite: {embedder.Model}" : "cite";
-                Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
-                try
+                var citeMargin = s.CiteMargin ?? (s.Embed == "onnx" ? EmbedModels.CiteMarginFor(plan.Model) : EmbedModels.DefaultCiteMargin);
+                var label = names.Count > 1 ? $"cite: {plan.Model}" : "cite";
+                var computed = new Dictionary<string, float[]>(StringComparer.Ordinal);
+                var cachedUse = plan.Cached;
+                if (plan.Misses.Count == 0)
                 {
-                    var total = candidates.Count + sites.Count;
-                    var shownTenth = 0;
-                    var gate = new Lock();
-                    void Progress(int done)
+                    Console.Error.WriteLine($"docket audit: cite: {candidates.Count} decisions and {sites.Count} citations with {plan.Model}, every embedding from the cache");
+                }
+                else
+                {
+                    var (embedder, failed) = Open(s, plan.Model, plan.Catalogued, key);
+                    if (embedder is null)
+                        return Fail(failed!);
+                    using var _ = embedder;
+
+                    var reused = plan.Keys.Count(plan.Cached.ContainsKey);
+                    Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})"
+                        + (reused > 0 ? $"; {reused} from the cache" : ""));
+                    try
                     {
-                        // One line per tenth of the work, so a slow hosted run shows it is moving.
-                        lock (gate)
+                        var total = plan.Misses.Count;
+                        var shownTenth = 0;
+                        var gate = new Lock();
+                        void Progress(int done)
                         {
-                            var tenth = done * 10 / total;
-                            if (tenth <= shownTenth)
-                                return;
-                            shownTenth = tenth;
-                            Console.Error.WriteLine($"docket audit: {label}: embedded {done} of {total}");
+                            // One line per tenth of the work, so a slow hosted run shows it is moving.
+                            lock (gate)
+                            {
+                                var tenth = done * 10 / total;
+                                if (tenth <= shownTenth)
+                                    return;
+                                shownTenth = tenth;
+                                Console.Error.WriteLine($"docket audit: {label}: embedded {done} of {total}");
+                            }
+                        }
+
+                        var (vectors, cost) = await embedder.EmbedAsync([.. plan.Misses.Select(m => m.Text)], Progress, CancellationToken.None);
+                        embedCost += cost;
+                        var stored = plan.Misses.Select(m => m.Key).Zip(vectors).ToList();
+
+                        // A cached vector of another length than the embedder now produces is a miss too.
+                        cachedUse = AuditCache.Usable(plan.Cached, vectors[0].Length);
+                        var stray = plan.Cached.Keys.Where(k => !cachedUse.ContainsKey(k)).ToList();
+                        if (stray.Count > 0)
+                        {
+                            var (again, cost2) = await embedder.EmbedAsync([.. stray.Select(k => plan.TextOf[k])], null, CancellationToken.None);
+                            embedCost += cost2;
+                            stored.AddRange(stray.Zip(again));
+                            embedComputed += plan.Keys.Count(stray.Contains);
+                            embedReused -= plan.Keys.Count(stray.Contains);
+                        }
+
+                        foreach (var (k, v) in stored)
+                        {
+                            computed[k] = v;
+                            cache?.WriteVector(k, v);
                         }
                     }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+                    {
+                        return Fail($"{label}: {ex.Message}");
+                    }
+                }
 
-                    var (decisionVectors, c1) = await embedder.EmbedAsync([.. candidates.Select(c => prefixes.Decision + c.Text)], Progress, CancellationToken.None);
-                    var (siteVectors, c2) = await embedder.EmbedAsync([.. sites.Select(x => prefixes.Code + x.Snippet)], d => Progress(candidates.Count + d), CancellationToken.None);
-                    embedCost += c1 + c2;
-                    runs.Add(new CiteAgreement.Run(embedder.Model, citeMargin, CitationFit.Score(sites, siteVectors, candidates, decisionVectors)));
-                }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
-                {
-                    return Fail($"{label}: {ex.Message}");
-                }
+                var vectorsAll = AuditCache.Assemble(plan.Keys, cachedUse, computed);
+                var decisionVectors = vectorsAll.Take(candidates.Count).ToList();
+                var siteVectors = vectorsAll.Skip(candidates.Count).ToList();
+                runs.Add(new CiteAgreement.Run(plan.Model, citeMargin, CitationFit.Score(sites, siteVectors, candidates, decisionVectors)));
             }
 
             var ranked = runs[0].Fits.Count;
@@ -275,23 +333,16 @@ internal static class AuditCommand
                 }
 
                 Console.WriteLine($"cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}{reviewedNote}");
-                return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
+                return Done();
             }
 
-            var asked = flagged.Take(budget).ToList();
-            budget -= asked.Count;
-            citeAsked = asked.Count;
-            Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}; asking {s.Model} about {asked.Count}");
-
-            var lines = new Dictionary<string, string[]>(StringComparer.Ordinal);
-            foreach (var a in asked)
-                lines.TryAdd(a.Citation.Path, read(a.Citation.Path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r'));
-
-            var verdicts = await Ask(client, asked,
-                a => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(a.Lead.Fit, Audit.CodeWindow(lines[a.Citation.Path], a.Citation.Line))),
+            var (asked, verdicts) = await Judge("cite", flagged,
+                a => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(a.Lead.Fit, Audit.CodeWindow(Lines(a.Citation.Path), a.Citation.Line))),
                 Audit.ParseCitationVerdict,
+                Audit.IsCitationReply,
                 msg => new Audit.CitationVerdict(Audit.Follows.Unsure, 0, msg),
-                usage);
+                plan => Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}; asking {s.Model} about {plan.Ask.Count}{FromCache(plan)}"));
+            citeAsked = asked.Count;
 
             for (var i = 0; i < asked.Count; i++)
             {
@@ -314,18 +365,18 @@ internal static class AuditCommand
                 e => selectedPaths.Contains(e.Finding.Path));
             stale.AddRange(driftMatch.Stale);
             reviewedCount += driftMatch.Reviewed.Count;
-            var pairs = driftMatch.Open.ToList();
-            var found = pairs.Count;
-            pairs = [.. pairs.Take(budget)];
-            Console.Error.WriteLine($"docket audit: drift: asking {s.Model} about {pairs.Count} of {found} pair(s)");
-            if (pairs.Count < found)
-                Console.Error.WriteLine($"docket audit: drift: {found - pairs.Count} pair(s) skipped by --limit; narrow by path or --since, or pass --limit all");
-
-            var verdicts = await Ask(client!, pairs,
+            var open = driftMatch.Open.ToList();
+            var (pairs, verdicts) = await Judge("drift", open,
                 p => (Audit.SystemPrompt, Audit.UserPrompt(p)),
                 Audit.ParseVerdict,
+                Audit.IsVerdictReply,
                 msg => new Audit.Verdict(Audit.Agreement.Unsure, 0, msg),
-                usage);
+                plan =>
+                {
+                    Console.Error.WriteLine($"docket audit: drift: asking {s.Model} about {plan.Ask.Count} of {open.Count} pair(s){FromCache(plan)}");
+                    if (plan.Skipped.Count > 0)
+                        Console.Error.WriteLine($"docket audit: drift: {plan.Skipped.Count} pair(s) skipped by --limit; narrow by path or --since, or pass --limit all");
+                });
 
             for (var i = 0; i < pairs.Count; i++)
             {
@@ -348,7 +399,63 @@ internal static class AuditCommand
                 $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000} (embedding ${embedCost:0.0000})"));
         }
 
-        return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
+        return Done();
+
+        int Done()
+        {
+            if (cache is null)
+            {
+                Console.Error.WriteLine("docket audit: cache: off (--no-cache)");
+            }
+            else
+            {
+                var replies = hosted ? $"; judge replies {repliesReused} reused, {repliesAsked} asked" : "";
+                Console.Error.WriteLine($"docket audit: cache: embeddings {embedReused} reused, {embedComputed} computed{replies}");
+                if (cache.Sweep() is > 0 and var swept)
+                    Console.Error.WriteLine($"docket audit: cache: removed {swept} entr{(swept == 1 ? "y" : "ies")} unused for {AuditCache.MaxAge.Days} days");
+            }
+
+            return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
+        }
+
+        string FromCache(AuditCache.AskPlan plan) => plan.Cached.Count > 0 ? $", {plan.Cached.Count} more from the cache" : "";
+
+        // Asks the model about the items the cache cannot answer, within the budget, and keeps each readable reply.
+        // Returns the items answered, in order, with their verdicts.
+        async Task<(IReadOnlyList<TItem> Items, IReadOnlyList<TVerdict> Verdicts)> Judge<TItem, TVerdict>(
+            string check,
+            IReadOnlyList<TItem> items,
+            Func<TItem, (string System, string User)> prompt,
+            Func<string, TVerdict> parse,
+            Func<string, bool> keep,
+            Func<string, TVerdict> failed,
+            Action<AuditCache.AskPlan> announce)
+        {
+            var prompts = items.Select(prompt).ToList();
+            var keys = prompts.Select(p => AuditCache.VerdictKey(check, s.Model, p.System, p.User)).ToList();
+            var cached = (cache?.ReadReplies(keys) ?? new Dictionary<string, string>()).Where(e => keep(e.Value)).ToDictionary(StringComparer.Ordinal);
+            var plan = AuditCache.PlanAsks(keys, cached.ContainsKey, budget);
+            budget -= plan.Ask.Count;
+            repliesReused += plan.Cached.Count;
+            repliesAsked += plan.Ask.Count;
+            announce(plan);
+
+            var replies = await Ask(client!, [.. plan.Ask.Select(i => prompts[i])], usage);
+            var answered = new Dictionary<int, TVerdict>();
+            foreach (var i in plan.Cached)
+                answered[i] = parse(cached[keys[i]]);
+            for (var a = 0; a < plan.Ask.Count; a++)
+            {
+                var (reply, error) = replies[a];
+                var i = plan.Ask[a];
+                answered[i] = reply is null ? failed(error!) : parse(reply);
+                if (reply is not null && keep(reply))
+                    cache?.WriteReply(keys[i], reply);
+            }
+
+            var order = plan.Answered;
+            return ([.. order.Select(i => items[i])], [.. order.Select(i => answered[i])]);
+        }
 
         Reviews.Finding CiteFinding(CitationFit.Fit f) => new(
             "cite", f.Citation.Path, f.Cited.Decision.Id, f.BestSibling!.Decision.Id,
@@ -365,10 +472,8 @@ internal static class AuditCommand
     /// Checks a catalogued onnx model against its pinned hashes, fetching what is missing with <c>--download-model</c>.
     /// Every model is checked before any embeds, so a missing second model fails the run before the first one's work.
     /// </summary>
-    private static async Task<(EmbedModels.Model? Model, string? Failure)> PrepareAsync(Settings s, string name)
+    private static async Task<string?> PrepareAsync(Settings s, EmbedModels.Model model)
     {
-        if (EmbedModels.Find(name) is not { } model)
-            return (null, $"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
         IReadOnlyList<EmbedModels.File> unverified;
         try
         {
@@ -376,23 +481,33 @@ internal static class AuditCommand
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, $"cite: {model.Name} could not be read: {ex.Message}");
+            return $"cite: {model.Name} could not be read: {ex.Message}";
         }
 
         if (unverified.Count == 0)
-            return (model, null);
+            return null;
         if (!s.DownloadModel)
-            return (null, $"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)");
+            return $"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)";
         try
         {
             await ModelCache.DownloadAsync(model, unverified, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
-            return (model, null);
+            return null;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException)
         {
-            return (null, $"cite: download of {model.Name} failed: {ex.Message}");
+            return $"cite: download of {model.Name} failed: {ex.Message}";
         }
     }
+
+    /// <summary>One embedding model's texts: their cache keys in order (decisions, then citations), the vectors the cache
+    /// held, and the texts it lacked, each once.</summary>
+    private sealed record EmbedPlan(
+        string Model,
+        EmbedModels.Model? Catalogued,
+        IReadOnlyList<string> Keys,
+        IReadOnlyDictionary<string, float[]> Cached,
+        IReadOnlyList<(string Key, string Text)> Misses,
+        IReadOnlyDictionary<string, string> TextOf);
 
     /// <summary>Opens the embedder for one model: a prepared onnx model, or a model behind an embeddings API. Null
     /// with the reason when it cannot.</summary>
@@ -450,33 +565,27 @@ internal static class AuditCommand
         return 0;
     }
 
-    private static async Task<TVerdict[]> Ask<TItem, TVerdict>(
-        OpenRouter client,
-        IReadOnlyList<TItem> items,
-        Func<TItem, (string System, string User)> prompt,
-        Func<string, TVerdict> parse,
-        Func<string, TVerdict> failed,
-        List<Usage> usage)
+    /// <summary>Each prompt's reply, or why the request failed.</summary>
+    private static async Task<(string? Reply, string? Error)[]> Ask(OpenRouter client, IReadOnlyList<(string System, string User)> prompts, List<Usage> usage)
     {
-        var verdicts = new TVerdict[items.Count];
-        var used = new Usage[items.Count];
-        await Parallel.ForAsync(0, items.Count, new ParallelOptions { MaxDegreeOfParallelism = Parallelism }, async (i, ct) =>
+        var replies = new (string?, string?)[prompts.Count];
+        var used = new Usage[prompts.Count];
+        await Parallel.ForAsync(0, prompts.Count, new ParallelOptions { MaxDegreeOfParallelism = Parallelism }, async (i, ct) =>
         {
             try
             {
-                var (system, user) = prompt(items[i]);
-                var (reply, u) = await client.CompleteAsync(system, user, ct);
-                verdicts[i] = parse(reply);
+                var (reply, u) = await client.CompleteAsync(prompts[i].System, prompts[i].User, ct);
+                replies[i] = (reply, null);
                 used[i] = u;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
             {
-                verdicts[i] = failed($"request failed: {ex.Message}");
+                replies[i] = (null, $"request failed: {ex.Message}");
                 used[i] = new Usage(0, 0, 0);
             }
         });
         usage.AddRange(used);
-        return verdicts;
+        return replies;
     }
 
     /// <summary>A summary line: the label, then how many answers fell in each bucket.</summary>

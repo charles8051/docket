@@ -325,8 +325,10 @@ By default nothing leaves the machine: `cite` embeds in-process and no model is 
 per run with `--hosted openrouter`; `drift` and `--embed openrouter` exit 2 without it. The key comes from
 `OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions. Model requests share one cap,
 spent on `cite` first: by default 25, and the output reports how many were skipped. `--limit <n>` changes the cap and
-`--limit all` removes it. `--limit` does not cap embedding: every selected citation is embedded. With
-`--embed openrouter` the run estimates the tokens to embed (four characters to a token) before sending anything, and
+`--limit all` removes it. `--limit` does not cap embedding: every selected citation is embedded, or read from the
+cache. With
+`--embed openrouter` the run estimates the tokens to embed (four characters to a token), counting only the texts the
+cache lacks, before sending anything, and
 exits 2 when the estimate is over `--embed-limit` (default 1000000; `all` removes it). Paths and `--since` shrink the
 selection. Paths narrow the audit to those files, and
 `--since <rev>` to citations whose source file or decision doc changed. The output ends with the requests sent, the
@@ -341,6 +343,41 @@ A finding someone has read and kept can be recorded as reviewed, so later runs d
 with `--note` as the reason and `--by` as the reviewer. Each entry names the finding without a line number and hashes
 the code window and the decision text the check read, so it stops matching when either changes. `--prune` removes
 entries that no longer match. See [[audit-reviews]].
+
+### The audit cache
+
+A run keeps what it computed, so a later run does work only for citations whose inputs changed.
+
+- **Embeddings.** Each vector is stored under a SHA-256 of an embedding version, where the embedder runs (`onnx`,
+  `openrouter`, or the local endpoint), the model's name, its catalogued revision for an onnx model, and the exact text
+  embedded, prefix included. The version changes when docket changes how it turns text into a vector. Each vector is stored with its length and a
+  checksum, so a truncated or altered entry is a miss on every run. A cached vector with a value that is not finite is
+  a miss. So is one of another length than the vectors the embedder produces in
+  this run, or, when every text is cached, than most of the model's cached vectors. A run
+  embeds only the texts the cache lacks, each once. A model whose every text is cached is neither
+  hash-checked nor loaded. The `--embed-limit` estimate counts only the texts to embed.
+- **Judge replies.** For `cite` and `drift`, each reply is stored under a SHA-256 of the check, the hosted model's id, a
+  prompt version, and the system and user prompts. The user prompt holds the code window and the text of each decision
+  it names, with the path and line, so a change to any of them asks again. A cached reply is read as a fresh one would
+  be. It costs nothing and does not count against `--limit`. Only a reply that holds the JSON object asked for, with a
+  known answer and a confidence, is kept, and only such a reply is read back. A failed request or any other reply is
+  asked again next run.
+- **Same findings.** A run with a warm cache reports what a run without one reports, as long as the embedder and judge
+  answer the same input the same way. Under a `--limit` that skips questions, a warm run answers at least the questions a
+  cold run answers.
+- **Where.** `audit-cache` in docket's per-user cache directory, beside `models` (`%LOCALAPPDATA%\docket` on Windows,
+  `$XDG_CACHE_HOME/docket` or `~/.cache/docket` elsewhere). `DOCKET_AUDIT_CACHE` overrides it. Nothing is written to
+  the repository. One file per entry, written to a staging file and renamed into place, so concurrent runs share the
+  cache. Before the first read or write, docket makes the cache root private: owner-only on Unix, whatever
+  the umask, with each directory and file under it created owner-only too; on Windows, an ACL that grants only the
+  current user and inherits nothing, which the entries inherit. This holds for a `DOCKET_AUDIT_CACHE` root as well.
+  A root that cannot be made private turns the cache off for the run, with a warning.
+- **Eviction.** A hit records its use at most once a day. At most once a day, a run deletes the entries unused for 30
+  days. Since every key hashes its inputs, a changed input never reuses an entry; an unused entry only waits to age out.
+- **Bypass.** `--no-cache` neither reads nor writes the cache.
+- **Output.** The run's stderr ends with how many embeddings were reused and computed, and with `--hosted`, how many
+  judge replies were reused and asked. Its stdout does not mention the cache.
+- **Failures.** An entry that cannot be read is a miss. An entry that cannot be written is dropped, with one warning.
 
 ## Stability
 
