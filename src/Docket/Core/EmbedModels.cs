@@ -68,7 +68,33 @@ public static class EmbedModels
             new("model.onnx", $"{Gte}/onnx/model.onnx", "947f31df7effaeec4edb57c50e4ed7e0f2034d9336063f92615b92e3e0d24d78", 596_392_315),
             new("tokenizer.json", $"{Gte}/tokenizer.json", GteTokenizerSha, 3_583_228),
         ], MaxTokens: 1024, CiteMargin: 0.025),
+        new("embeddinggemma-2-fp32", "daa72c51243991dfcaf9f9137d2c573d8f7790c0", "Apache-2.0",
+        [
+            new("model.onnx", $"{Gemma}/onnx/model.onnx", "bc47de15f81208a5c99e5ab10f746d5e33b51ea228b7dc0bef9c133a94f1c1c3", 421_421),
+            new("model.onnx_data", $"{Gemma}/onnx/model.onnx_data", "9fd452bfc6916e5a92f080f8dada35598ca4512b21c65897d4c5974d5f9630a2", 1_084_170_240),
+            new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
+        ], MaxTokens: 1024, CiteMargin: 0.015),
+        // fp16 is the plain name: GPU providers run it, where the int8 export's quantized operators keep it on the CPU.
+        new("embeddinggemma-2", "daa72c51243991dfcaf9f9137d2c573d8f7790c0", "Apache-2.0",
+        [
+            new("model.onnx", $"{Gemma}/onnx/model_fp16.onnx", "a49e227d7e0e5f4ee606d79879d084264366367bc6318f344ab179e35d4fd6a4", 425_780),
+            new("model_fp16.onnx_data", $"{Gemma}/onnx/model_fp16.onnx_data", "b9dbe09415d77c8686ba6e216a244086f4ada1608238c13f2bfaa587ba627207", 542_085_120),
+            new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
+        ], MaxTokens: 1024, CiteMargin: 0.015),
+        // int8 keeps 577 of fp32's 584 cite flags; q4 kept 464 and is not offered.
+        new("embeddinggemma-2-int8", "daa72c51243991dfcaf9f9137d2c573d8f7790c0", "Apache-2.0",
+        [
+            new("model.onnx", $"{Gemma}/onnx/model_quantized.onnx", "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953", 495_165),
+            new("model_quantized.onnx_data", $"{Gemma}/onnx/model_quantized.onnx_data", "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b", 313_724_928),
+            new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
+        ], MaxTokens: 1024, CiteMargin: 0.015),
     ];
+
+    /// <summary>The text model of google/embeddinggemma-2 (Apache-2.0), exported to ONNX by onnx-community. Its vision and
+    /// audio encoders are separate files that docket does not fetch. Each graph keeps its weights in a data file
+    /// beside it, under the name the graph refers to.</summary>
+    private const string Gemma = "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0";
+    private const string GemmaTokenizerSha = "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4";
 
     /// <summary>Alibaba-NLP/gte-modernbert-base (Apache-2.0), with the ONNX exports in its own repository.</summary>
     private const string Gte = "https://huggingface.co/Alibaba-NLP/gte-modernbert-base/resolve/e7f32e3c00f91d699e8c43b53106206bcc72bb22";

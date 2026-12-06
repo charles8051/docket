@@ -77,6 +77,45 @@ public sealed class OnnxTokenizerTests : IDisposable
         tokenizer.PaddingId.Should().Be(0);
     }
 
+    [Fact]
+    public void SentencePiece_text_marks_spaces_and_merges_in_rank_order()
+    {
+        var tokenizer = SentencePieceBpe();
+
+        tokenizer.Encode("ab ab", 16).Should().Equal(2, 303, 304, 1);
+        tokenizer.PaddingId.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_character_outside_the_vocabulary_falls_back_to_its_bytes() =>
+        SentencePieceBpe().Encode("aé", 16).Should().Equal(2, 301, 10 + 0xC3, 10 + 0xA9, 1);
+
+    [Fact]
+    public void A_long_SentencePiece_text_keeps_its_end_token() =>
+        SentencePieceBpe().Encode("ab ab ab", 4).Should().Equal(2, 303, 304, 1);
+
+    /// <summary>A Gemma-style tokenizer.json: specials 0 to 3, the 256 byte tokens from 10, and two merges.</summary>
+    private OnnxTokenizer SentencePieceBpe()
+    {
+        var vocab = new Dictionary<string, int> { ["<pad>"] = 0, ["<eos>"] = 1, ["<bos>"] = 2, ["<unk>"] = 3 };
+        for (var b = 0; b < 256; b++)
+            vocab[$"<0x{b:X2}>"] = 10 + b;
+        vocab["▁"] = 300;
+        vocab["a"] = 301;
+        vocab["b"] = 302;
+        vocab["ab"] = 303;
+        vocab["▁ab"] = 304;
+        var json = new
+        {
+            added_tokens = new[] { "<pad>", "<eos>", "<bos>", "<unk>" }.Select(t => new { id = vocab[t], content = t, special = true }),
+            normalizer = new { type = "Replace", pattern = new { String = " " }, content = "▁" },
+            pre_tokenizer = new { type = "Split", pattern = new { String = " " }, behavior = "MergedWithPrevious", invert = false },
+            model = new { type = "BPE", byte_fallback = true, vocab, merges = new[] { new[] { "a", "b" }, new[] { "▁", "ab" } } },
+        };
+        File.WriteAllText(Path.Combine(_dir, "tokenizer.json"), JsonSerializer.Serialize(json));
+        return OnnxTokenizer.Open(_dir);
+    }
+
     private OnnxTokenizer ByteLevel()
     {
         Write(preTokenizer: new { type = "ByteLevel", add_prefix_space = false, trim_offsets = true, use_regex = true });

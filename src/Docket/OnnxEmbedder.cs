@@ -6,8 +6,9 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Docket;
 
 /// <summary>
-/// Shell: runs a catalogued encoder embedder on this machine with ONNX Runtime. Nothing it embeds leaves the
-/// machine. The vector is the classification token's final hidden state, scaled to unit length.
+/// Shell: runs a catalogued embedder on this machine with ONNX Runtime. Nothing it embeds leaves the
+/// machine. The vector is the graph's own <c>sentence_embedding</c> when it has one, else the classification token's final
+/// hidden state, scaled to unit length.
 /// </summary>
 internal sealed class OnnxEmbedder : IEmbedder
 {
@@ -17,16 +18,47 @@ internal sealed class OnnxEmbedder : IEmbedder
     private readonly OnnxTokenizer tokenizer;
     private readonly int maxTokens;
     private readonly bool wantsTypeIds;
+    private readonly IReadOnlyList<(string Name, int Width)> emptyInputs;
+    private readonly string? pooledOutput;
 
     private OnnxEmbedder(EmbedModels.Model model, string dir)
     {
-        (session, var policy) = OpenSession(Path.Combine(dir, "model.onnx"));
+        (session, var policy) = OpenSession(Graph(dir));
         tokenizer = OnnxTokenizer.Open(dir);
         maxTokens = model.MaxTokens;
         wantsTypeIds = session.InputMetadata.ContainsKey("token_type_ids");
+        // A multimodal graph also takes image, video or audio features; text alone passes none of each.
+        emptyInputs = [.. session.InputMetadata
+            .Where(i => i.Key is not ("input_ids" or "attention_mask" or "token_type_ids")
+                && i.Value.ElementType == typeof(float) && i.Value.Dimensions is [_, > 0])
+            .Select(i => (i.Key, i.Value.Dimensions[1]))];
+        // A graph that pools for itself (mean pooling, a projection) names the result; otherwise the classification
+        // token's hidden state is the vector.
+        pooledOutput = session.OutputMetadata.ContainsKey("sentence_embedding") ? "sentence_embedding" : null;
         Model = model.Name;
         // ONNX Runtime does not say which provider a policy chose, so the output names the choices, not the pick.
         Where = policy ? $"this machine, choosing among {Devices()}" : "this machine, CPU";
+    }
+
+    /// <summary>
+    /// The graph to open: the export, or a copy with its rotary nodes in the form TensorRT-RTX imports. The copy is
+    /// written beside the export, where it finds the same weights files, and rewritten when the patch changes it.
+    /// </summary>
+    private static string Graph(string dir)
+    {
+        var export = Path.Combine(dir, "model.onnx");
+        if (RotaryPatch.Apply(File.ReadAllBytes(export)) is not { } patched)
+            return export;
+
+        var copy = Path.Combine(dir, "model.rotary.onnx");
+        if (!File.Exists(copy) || !File.ReadAllBytes(copy).AsSpan().SequenceEqual(patched))
+        {
+            var part = $"{copy}.{Environment.ProcessId}.part";
+            File.WriteAllBytes(part, patched);
+            File.Move(part, copy, overwrite: true);
+        }
+
+        return copy;
     }
 
     /// <summary>
@@ -117,8 +149,10 @@ internal sealed class OnnxEmbedder : IEmbedder
         };
         if (wantsTypeIds)
             inputs.Add(NamedOnnxValue.CreateFromTensor("token_type_ids", new DenseTensor<long>(shape)));
+        foreach (var (name, features) in emptyInputs)
+            inputs.Add(NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>([0, features])));
 
-        using var results = session.Run(inputs);
+        using var results = pooledOutput is null ? session.Run(inputs) : session.Run(inputs, [pooledOutput]);
         var hidden = results[0].AsTensor<float>();
         var dims = hidden.Dimensions;
         var size = dims[^1];
