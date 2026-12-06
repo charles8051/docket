@@ -64,6 +64,37 @@ public sealed class AuditCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void On_unix_a_read_makes_an_existing_open_root_owner_only()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        Directory.CreateDirectory(_root);
+        File.SetUnixFileMode(_root, (UnixFileMode)0b111_101_101);
+
+        Store().ReadReplies([AuditCache.VerdictKey("drift", "judge", "s", "u")]);
+
+        File.GetUnixFileMode(_root).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
+    public void On_windows_the_root_grants_only_the_current_user_and_inherits_nothing()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        Directory.CreateDirectory(_root);
+
+        Store().ReadReplies([AuditCache.VerdictKey("drift", "judge", "s", "u")]);
+
+        var security = new DirectoryInfo(_root).GetAccessControl();
+        security.AreAccessRulesProtected.Should().BeTrue();
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var rules = security.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier));
+        rules.Count.Should().BeGreaterThan(0);
+        foreach (System.Security.AccessControl.FileSystemAccessRule rule in rules)
+            rule.IdentityReference.Should().Be(user);
+    }
+
+    [Fact]
     public void A_truncated_vector_is_a_miss()
     {
         var key = Key("a");

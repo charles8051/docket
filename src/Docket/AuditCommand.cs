@@ -211,7 +211,7 @@ internal static class AuditCommand
                 for (var i = 0; i < keys.Count; i++)
                     textOf.TryAdd(keys[i], texts[i]);
                 var misses = AuditCache.Misses(keys, cached);
-                plans.Add(new EmbedPlan(modelName, catalogued, keys, cached, [.. misses.Select(k => (k, textOf[k]))]));
+                plans.Add(new EmbedPlan(modelName, catalogued, keys, cached, [.. misses.Select(k => (k, textOf[k]))], textOf));
                 embedReused += keys.Count(cached.ContainsKey);
                 embedComputed += keys.Count - keys.Count(cached.ContainsKey);
             }
@@ -243,6 +243,7 @@ internal static class AuditCommand
                 var citeMargin = s.CiteMargin ?? (s.Embed == "onnx" ? EmbedModels.CiteMarginFor(plan.Model) : EmbedModels.DefaultCiteMargin);
                 var label = names.Count > 1 ? $"cite: {plan.Model}" : "cite";
                 var computed = new Dictionary<string, float[]>(StringComparer.Ordinal);
+                var cachedUse = plan.Cached;
                 if (plan.Misses.Count == 0)
                 {
                     Console.Error.WriteLine($"docket audit: cite: {candidates.Count} decisions and {sites.Count} citations with {plan.Model}, every embedding from the cache");
@@ -277,10 +278,24 @@ internal static class AuditCommand
 
                         var (vectors, cost) = await embedder.EmbedAsync([.. plan.Misses.Select(m => m.Text)], Progress, CancellationToken.None);
                         embedCost += cost;
-                        for (var i = 0; i < plan.Misses.Count; i++)
+                        var stored = plan.Misses.Select(m => m.Key).Zip(vectors).ToList();
+
+                        // A cached vector of another length than the embedder now produces is a miss too.
+                        cachedUse = AuditCache.Usable(plan.Cached, vectors[0].Length);
+                        var stray = plan.Cached.Keys.Where(k => !cachedUse.ContainsKey(k)).ToList();
+                        if (stray.Count > 0)
                         {
-                            computed[plan.Misses[i].Key] = vectors[i];
-                            cache?.WriteVector(plan.Misses[i].Key, vectors[i]);
+                            var (again, cost2) = await embedder.EmbedAsync([.. stray.Select(k => plan.TextOf[k])], null, CancellationToken.None);
+                            embedCost += cost2;
+                            stored.AddRange(stray.Zip(again));
+                            embedComputed += plan.Keys.Count(stray.Contains);
+                            embedReused -= plan.Keys.Count(stray.Contains);
+                        }
+
+                        foreach (var (k, v) in stored)
+                        {
+                            computed[k] = v;
+                            cache?.WriteVector(k, v);
                         }
                     }
                     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
@@ -289,7 +304,7 @@ internal static class AuditCommand
                     }
                 }
 
-                var vectorsAll = AuditCache.Assemble(plan.Keys, plan.Cached, computed);
+                var vectorsAll = AuditCache.Assemble(plan.Keys, cachedUse, computed);
                 var decisionVectors = vectorsAll.Take(candidates.Count).ToList();
                 var siteVectors = vectorsAll.Skip(candidates.Count).ToList();
                 runs.Add(new CiteAgreement.Run(plan.Model, citeMargin, CitationFit.Score(sites, siteVectors, candidates, decisionVectors)));
@@ -491,7 +506,8 @@ internal static class AuditCommand
         EmbedModels.Model? Catalogued,
         IReadOnlyList<string> Keys,
         IReadOnlyDictionary<string, float[]> Cached,
-        IReadOnlyList<(string Key, string Text)> Misses);
+        IReadOnlyList<(string Key, string Text)> Misses,
+        IReadOnlyDictionary<string, string> TextOf);
 
     /// <summary>Opens the embedder for one model: a prepared onnx model, or a model behind an embeddings API. Null
     /// with the reason when it cannot.</summary>

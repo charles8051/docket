@@ -105,6 +105,24 @@ public sealed class AuditCacheTests
     }
 
     [Fact]
+    public void Given_the_embedder_s_length_a_cached_vector_of_another_is_not_used()
+    {
+        // The one cached vector is truncated; without the embedder's length it would be the modal one.
+        var cached = new Dictionary<string, float[]> { ["truncated"] = [1f, 0f] };
+        AuditCache.Usable(cached).Should().ContainKey("truncated");
+        AuditCache.Usable(cached, 3).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Usable_vectors_have_the_given_length() =>
+        Gen.Select(Gen.Float.Array[0, 3].Array[0, 6], Gen.Int[1, 3]).Sample(t =>
+        {
+            var (vectors, length) = t;
+            var cached = vectors.Select((v, i) => ($"k{i}", v)).ToDictionary(e => e.Item1, e => e.v);
+            AuditCache.Usable(cached, length).Values.Should().OnlyContain(v => v.Length == length && v.All(float.IsFinite));
+        });
+
+    [Fact]
     public void Usable_vectors_are_finite_and_of_one_length() =>
         Gen.Float.Array[0, 3].Array[0, 6].Sample(vectors =>
         {

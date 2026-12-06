@@ -40,16 +40,17 @@ public static class AuditCache
     public const int EmbedVersion = 1;
 
     /// <summary>
-    /// The cached vectors fit to use: every value finite, and all of one length, the length most of them share (the
-    /// longer on a tie). The rest are misses, embedded afresh.
+    /// The cached vectors fit to use: every value finite, and all of one length. That is <paramref name="length"/> when
+    /// given, the length of vectors the embedder just produced; otherwise the length most of them share (the longer on a
+    /// tie). The rest are misses, embedded afresh.
     /// </summary>
-    public static IReadOnlyDictionary<string, float[]> Usable(IReadOnlyDictionary<string, float[]> cached)
+    public static IReadOnlyDictionary<string, float[]> Usable(IReadOnlyDictionary<string, float[]> cached, int? length = null)
     {
         var finite = cached.Where(e => e.Value.Length > 0 && e.Value.All(float.IsFinite)).ToList();
         if (finite.Count == 0)
             return new Dictionary<string, float[]>(StringComparer.Ordinal);
-        var length = finite.GroupBy(e => e.Value.Length).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;
-        return finite.Where(e => e.Value.Length == length).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+        var wanted = length ?? finite.GroupBy(e => e.Value.Length).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;
+        return finite.Where(e => e.Value.Length == wanted).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
     }
 
     /// <summary>

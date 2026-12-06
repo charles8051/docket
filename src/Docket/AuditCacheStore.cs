@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Docket.Core;
 
@@ -14,8 +16,12 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
 {
     private const string SweptMarker = ".swept";
 
+    private const UnixFileMode Owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
     private bool writeFailed;
-    private bool rootPrivate;
+
+    // Null until the root is first touched; then whether it could be made private. A cache that cannot is not used.
+    private bool? rootPrivate;
 
     public string Root { get; } = root;
 
@@ -40,6 +46,8 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var found = new Dictionary<string, T>(StringComparer.Ordinal);
+        if (!Directory.Exists(Root) || !SecureRoot())
+            return found;
         foreach (var key in keys.Distinct(StringComparer.Ordinal))
         {
             var path = PathOf(kind, extension, key);
@@ -64,6 +72,8 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
     {
         var path = PathOf(kind, extension, key);
         var part = $"{path}.{Guid.NewGuid():N}.part";
+        if (!SecureRoot())
+            return;
         try
         {
             CreatePrivate(Path.GetDirectoryName(path)!);
@@ -84,10 +94,48 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
     }
 
     /// <summary>
-    /// Creates <paramref name="dir"/> and the cache directories above it. Entries hold source and decision text, so on
-    /// Unix the cache root is made owner-only, whatever the umask, and so is each directory under it. On Windows the
-    /// per-user cache directory's ACL already keeps other users out.
+    /// Creates the cache root if needed and makes it private, once per store, before anything is read or written.
+    /// Entries hold source and decision text. On Unix the root becomes owner-only, whatever the umask. On Windows it gets
+    /// an ACL that grants only the current user and inherits nothing, so a <c>DOCKET_AUDIT_CACHE</c> in a shared folder
+    /// is private too, and the entries under it inherit that ACL. A root that cannot be made private turns the cache off
+    /// for the run, with one warning.
     /// </summary>
+    private bool SecureRoot()
+    {
+        if (rootPrivate is { } known)
+            return known;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var user = WindowsIdentity.GetCurrent().User!;
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                var root = new DirectoryInfo(Root);
+                if (!root.Exists)
+                    root.Create(security);
+                root.SetAccessControl(security);
+            }
+            else
+            {
+                Directory.CreateDirectory(Root, Owner);
+                File.SetUnixFileMode(Root, Owner);
+            }
+
+            rootPrivate = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or PrivilegeNotHeldException)
+        {
+            Console.Error.WriteLine($"docket audit: cache: cannot make {Root} private, so it is not used: {ex.Message}");
+            rootPrivate = false;
+        }
+
+        return rootPrivate.Value;
+    }
+
+    /// <summary>Creates <paramref name="dir"/> and the directories between it and the root, owner-only on Unix.</summary>
     private void CreatePrivate(string dir)
     {
         if (OperatingSystem.IsWindows())
@@ -96,18 +144,10 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
             return;
         }
 
-        const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        if (!rootPrivate)
-        {
-            Directory.CreateDirectory(Root, owner);
-            File.SetUnixFileMode(Root, owner);
-            rootPrivate = true;
-        }
-
         var parent = Path.GetDirectoryName(dir)!;
         if (!string.Equals(Path.GetFullPath(parent), Path.GetFullPath(Root), StringComparison.Ordinal))
-            Directory.CreateDirectory(parent, owner);
-        Directory.CreateDirectory(dir, owner);
+            Directory.CreateDirectory(parent, Owner);
+        Directory.CreateDirectory(dir, Owner);
     }
 
     /// <summary>

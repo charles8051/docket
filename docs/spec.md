@@ -351,7 +351,8 @@ A run keeps what it computed, so a later run does work only for citations whose 
 - **Embeddings.** Each vector is stored under a SHA-256 of an embedding version, where the embedder runs (`onnx`,
   `openrouter`, or the local endpoint), the model's name, its catalogued revision for an onnx model, and the exact text
   embedded, prefix included. The version changes when docket changes how it turns text into a vector. A cached vector
-  with a value that is not finite, or of another length than most of the model's cached vectors, is a miss. A run
+  with a value that is not finite is a miss. So is one of another length than the vectors the embedder produces in
+  this run, or, when every text is cached, than most of the model's cached vectors. A run
   embeds only the texts the cache lacks, each once. A model whose every text is cached is neither
   hash-checked nor loaded. The `--embed-limit` estimate counts only the texts to embed.
 - **Judge replies.** For `cite` and `drift`, each reply is stored under a SHA-256 of the check, the hosted model's id, a
@@ -366,8 +367,10 @@ A run keeps what it computed, so a later run does work only for citations whose 
 - **Where.** `audit-cache` in docket's per-user cache directory, beside `models` (`%LOCALAPPDATA%\docket` on Windows,
   `$XDG_CACHE_HOME/docket` or `~/.cache/docket` elsewhere). `DOCKET_AUDIT_CACHE` overrides it. Nothing is written to
   the repository. One file per entry, written to a staging file and renamed into place, so concurrent runs share the
-  cache. On Unix the cache root and every directory and file docket creates under it are owner-only, whatever the
-  umask.
+  cache. Before the first read or write, docket makes the cache root private: owner-only on Unix, whatever
+  the umask, with each directory and file under it created owner-only too; on Windows, an ACL that grants only the
+  current user and inherits nothing, which the entries inherit. This holds for a `DOCKET_AUDIT_CACHE` root as well.
+  A root that cannot be made private turns the cache off for the run, with a warning.
 - **Eviction.** A hit records its use at most once a day. At most once a day, a run deletes the entries unused for 30
   days. Since every key hashes its inputs, a changed input never reuses an entry; an unused entry only waits to age out.
 - **Bypass.** `--no-cache` neither reads nor writes the cache.
