@@ -114,6 +114,13 @@ public sealed class CiteAgreementTests
     }
 
     [Fact]
+    public void Ties_keep_the_order_the_citations_were_ranked_in()
+    {
+        var run = new CiteAgreement.Run("m", 0.05, [Fit(At(9), 0.1), Fit(At(2), 0.1)]);
+        CiteAgreement.Combine([run], 1).Select(a => a.Citation.Line).Should().Equal(9, 2);
+    }
+
+    [Fact]
     public void Strength_compares_margins_in_each_models_own_units()
     {
         // One model flags each citation. Line 1 beats its margin by half again; line 2 by twice, at a smaller margin.

@@ -279,7 +279,8 @@ flags. With several models:
   the models named. With `--hosted`, only those citations are put to the model, so `--min-agree 2` spends the budget
   on the citations most likely wrong.
 - Citations come most votes first. Among equal votes, the greater mean strength comes first, where a flag's strength
-  is its margin divided by its model's cite margin. Then the lead's greater margin, then path, line and target.
+  is its margin divided by its model's cite margin. Then the lead's greater margin. Ties keep
+  the order the citations were found in.
 - The lead is the first model, in the order named, that flags the citation. Its closer sibling is the one reported,
   put to the hosted model, and recorded by `--review`. Changing the order of the models can change the lead, and with
   it the sibling a reviewed entry names.

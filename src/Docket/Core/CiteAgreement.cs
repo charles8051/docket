@@ -42,7 +42,8 @@ public static class CiteAgreement
 
     /// <summary>
     /// Every citation at least <paramref name="minVotes"/> models flag. Most votes first; then the greater mean strength;
-    /// then the lead's greater margin; then by path, line and target. Throws when the runs do not rank the same
+    /// then the lead's greater margin. The sort is stable, so ties keep the order
+    /// the runs ranked the citations in. Throws when the runs do not rank the same
     /// citations in the same order.
     /// </summary>
     public static IReadOnlyList<Agreed> Combine(IReadOnlyList<Run> runs, int minVotes)
@@ -69,10 +70,7 @@ public static class CiteAgreement
             .. agreed
                 .OrderByDescending(a => a.Votes)
                 .ThenByDescending(a => a.Strength)
-                .ThenByDescending(a => a.Lead.Fit.Margin)
-                .ThenBy(a => a.Citation.Path, StringComparer.Ordinal)
-                .ThenBy(a => a.Citation.Line)
-                .ThenBy(a => a.Citation.Target, StringComparer.Ordinal),
+                .ThenByDescending(a => a.Lead.Fit.Margin),
         ];
     }
 

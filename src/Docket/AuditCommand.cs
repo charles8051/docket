@@ -219,7 +219,8 @@ internal static class AuditCommand
                 using var _ = embedder;
 
                 var prefixes = EmbedModels.PrefixesFor(embedder.Model);
-                var citeMargin = s.CiteMargin ?? EmbedModels.CiteMarginFor(embedder.Model);
+                // A catalogued margin fits the catalogued export; the same name behind an API gets the API default.
+                var citeMargin = s.CiteMargin ?? (s.Embed == "onnx" ? EmbedModels.CiteMarginFor(embedder.Model) : EmbedModels.DefaultCiteMargin);
                 var label = names.Count > 1 ? $"cite: {embedder.Model}" : "cite";
                 Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})");
                 try
