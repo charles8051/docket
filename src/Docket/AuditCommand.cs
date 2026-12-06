@@ -206,7 +206,7 @@ internal static class AuditCommand
                 var prefixes = EmbedModels.PrefixesFor(modelName);
                 List<string> texts = [.. candidates.Select(c => prefixes.Decision + c.Text), .. sites.Select(x => prefixes.Code + x.Snippet)];
                 var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued?.Revision, t)).ToList();
-                var cached = cache?.ReadVectors(keys) ?? new Dictionary<string, float[]>();
+                var cached = AuditCache.Usable(cache?.ReadVectors(keys) ?? new Dictionary<string, float[]>());
                 var textOf = new Dictionary<string, string>(StringComparer.Ordinal);
                 for (var i = 0; i < keys.Count; i++)
                     textOf.TryAdd(keys[i], texts[i]);
@@ -324,6 +324,7 @@ internal static class AuditCommand
             var (asked, verdicts) = await Judge("cite", flagged,
                 a => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(a.Lead.Fit, Audit.CodeWindow(Lines(a.Citation.Path), a.Citation.Line))),
                 Audit.ParseCitationVerdict,
+                Audit.IsCitationReply,
                 msg => new Audit.CitationVerdict(Audit.Follows.Unsure, 0, msg),
                 plan => Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}; asking {s.Model} about {plan.Ask.Count}{FromCache(plan)}"));
             citeAsked = asked.Count;
@@ -353,6 +354,7 @@ internal static class AuditCommand
             var (pairs, verdicts) = await Judge("drift", open,
                 p => (Audit.SystemPrompt, Audit.UserPrompt(p)),
                 Audit.ParseVerdict,
+                Audit.IsVerdictReply,
                 msg => new Audit.Verdict(Audit.Agreement.Unsure, 0, msg),
                 plan =>
                 {
@@ -410,12 +412,13 @@ internal static class AuditCommand
             IReadOnlyList<TItem> items,
             Func<TItem, (string System, string User)> prompt,
             Func<string, TVerdict> parse,
+            Func<string, bool> keep,
             Func<string, TVerdict> failed,
             Action<AuditCache.AskPlan> announce)
         {
             var prompts = items.Select(prompt).ToList();
             var keys = prompts.Select(p => AuditCache.VerdictKey(check, s.Model, p.System, p.User)).ToList();
-            var cached = cache?.ReadReplies(keys) ?? new Dictionary<string, string>();
+            var cached = (cache?.ReadReplies(keys) ?? new Dictionary<string, string>()).Where(e => keep(e.Value)).ToDictionary(StringComparer.Ordinal);
             var plan = AuditCache.PlanAsks(keys, cached.ContainsKey, budget);
             budget -= plan.Ask.Count;
             repliesReused += plan.Cached.Count;
@@ -431,7 +434,7 @@ internal static class AuditCommand
                 var (reply, error) = replies[a];
                 var i = plan.Ask[a];
                 answered[i] = reply is null ? failed(error!) : parse(reply);
-                if (reply is not null && Audit.Readable(reply))
+                if (reply is not null && keep(reply))
                     cache?.WriteReply(keys[i], reply);
             }
 

@@ -214,8 +214,18 @@ public static partial class Audit
         return verdict.Explanation.Length == 0 ? line : $"{line}\n    {verdict.Explanation}";
     }
 
-    /// <summary>Whether a reply holds the JSON object the prompts ask for. Only such a reply is worth keeping.</summary>
-    public static bool Readable(string reply) => JsonRoot(reply) is not null;
+    /// <summary>Whether a reply to <see cref="UserPrompt"/> holds the object asked for, with a known verdict. Only such
+    /// a reply is worth keeping.</summary>
+    public static bool IsVerdictReply(string reply) => HasAnswer(reply, "verdict", "agrees", "drifted", "unsure");
+
+    /// <summary>Whether a reply to <see cref="CitationUserPrompt"/> holds the object asked for, with a known answer.</summary>
+    public static bool IsCitationReply(string reply) => HasAnswer(reply, "follows", "cited", "other", "both", "neither");
+
+    private static bool HasAnswer(string reply, string field, params string[] allowed) =>
+        JsonRoot(reply) is { } root
+        && root.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String
+        && allowed.Contains(v.GetString()!.Trim().ToLowerInvariant())
+        && root.TryGetProperty("confidence", out var c) && c.ValueKind == JsonValueKind.Number;
 
     /// <summary>The first JSON object in a reply, perhaps wrapped in prose or a code fence, or null.</summary>
     private static JsonElement? JsonRoot(string reply)

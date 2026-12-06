@@ -31,7 +31,26 @@ public static class AuditCache
     /// <param name="revision">The catalogued revision of an onnx model; null for one behind an API.</param>
     /// <param name="text">The exact text embedded, its prefix included.</param>
     public static string EmbedKey(string source, string model, string? revision, string text) =>
-        Key("embed", source, model, revision ?? "", text);
+        Key("embed", EmbedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), source, model, revision ?? "", text);
+
+    /// <summary>
+    /// Part of every embedding key. Raise it when docket changes how it turns text into a vector (tokenizing, pooling,
+    /// normalizing), so vectors from the old pipeline are not reused.
+    /// </summary>
+    public const int EmbedVersion = 1;
+
+    /// <summary>
+    /// The cached vectors fit to use: every value finite, and all of one length, the length most of them share (the
+    /// longer on a tie). The rest are misses, embedded afresh.
+    /// </summary>
+    public static IReadOnlyDictionary<string, float[]> Usable(IReadOnlyDictionary<string, float[]> cached)
+    {
+        var finite = cached.Where(e => e.Value.Length > 0 && e.Value.All(float.IsFinite)).ToList();
+        if (finite.Count == 0)
+            return new Dictionary<string, float[]>(StringComparer.Ordinal);
+        var length = finite.GroupBy(e => e.Value.Length).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;
+        return finite.Where(e => e.Value.Length == length).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+    }
 
     /// <summary>
     /// The key of one judge reply. The prompts carry the code window and both decisions' text, so a change to any of

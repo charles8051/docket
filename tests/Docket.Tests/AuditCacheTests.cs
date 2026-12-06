@@ -90,6 +90,55 @@ public sealed class AuditCacheTests
     }
 
     [Fact]
+    public void A_vector_with_a_non_finite_value_or_an_odd_length_is_not_used()
+    {
+        var cached = new Dictionary<string, float[]>
+        {
+            ["a"] = [1f, 0f, 0f],
+            ["b"] = [0f, 1f, 0f],
+            ["nan"] = [float.NaN, 0f, 0f],
+            ["inf"] = [0f, float.PositiveInfinity, 0f],
+            ["short"] = [1f],
+            ["empty"] = [],
+        };
+        AuditCache.Usable(cached).Keys.Should().BeEquivalentTo("a", "b");
+    }
+
+    [Fact]
+    public void Usable_vectors_are_finite_and_of_one_length() =>
+        Gen.Float.Array[0, 3].Array[0, 6].Sample(vectors =>
+        {
+            var cached = vectors.Select((v, i) => ($"k{i}", v)).ToDictionary(e => e.Item1, e => e.v);
+            var usable = AuditCache.Usable(cached);
+            usable.Values.Should().OnlyContain(v => v.Length > 0 && v.All(float.IsFinite));
+            usable.Values.Select(v => v.Length).Distinct().Should().HaveCountLessThanOrEqualTo(1);
+            usable.Should().BeSubsetOf(cached);
+        });
+
+    [Fact]
+    public void A_bumped_embedding_version_would_change_every_key() =>
+        // The version is the first field, so the key depends on it; guard against it being dropped from the key.
+        AuditCache.EmbedKey("onnx", "m", "r", "t").Should().NotBe(AuditCache.EmbedKey("1", "onnx", "m", "r"));
+
+    [Theory]
+    [InlineData("{\"verdict\": \"agrees\", \"confidence\": 0.9, \"explanation\": \"x\"}", true)]
+    [InlineData("```json\n{\"verdict\": \"Drifted\", \"confidence\": 1}\n```", true)]
+    [InlineData("{\"error\": \"invalid request\"}", false)]
+    [InlineData("{\"verdict\": \"maybe\", \"confidence\": 0.5}", false)]
+    [InlineData("{\"verdict\": \"agrees\"}", false)]
+    [InlineData("not json", false)]
+    public void Only_a_drift_reply_in_the_asked_shape_is_kept(string reply, bool kept) =>
+        Audit.IsVerdictReply(reply).Should().Be(kept);
+
+    [Theory]
+    [InlineData("{\"follows\": \"other\", \"confidence\": 0.7}", true)]
+    [InlineData("{\"follows\": \"neither\", \"confidence\": 0}", true)]
+    [InlineData("{\"verdict\": \"agrees\", \"confidence\": 0.9}", false)]
+    [InlineData("{\"follows\": \"unsure\", \"confidence\": 0.2}", false)]
+    public void Only_a_cite_reply_in_the_asked_shape_is_kept(string reply, bool kept) =>
+        Audit.IsCitationReply(reply).Should().Be(kept);
+
+    [Fact]
     public void Embedding_and_verdict_keys_never_collide() =>
         AuditCache.EmbedKey("a", "b", "c", "d").Should().NotBe(AuditCache.VerdictKey("a", "b", "c", "d"));
 

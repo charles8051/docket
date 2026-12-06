@@ -348,24 +348,28 @@ entries that no longer match. See [[audit-reviews]].
 
 A run keeps what it computed, so a later run does work only for citations whose inputs changed.
 
-- **Embeddings.** Each vector is stored under a SHA-256 of where the embedder runs (`onnx`, `openrouter`, or the local
-  endpoint), the model's name, its catalogued revision for an onnx model, and the exact text embedded, prefix
-  included. A run embeds only the texts the cache lacks, each once. A model whose every text is cached is neither
+- **Embeddings.** Each vector is stored under a SHA-256 of an embedding version, where the embedder runs (`onnx`,
+  `openrouter`, or the local endpoint), the model's name, its catalogued revision for an onnx model, and the exact text
+  embedded, prefix included. The version changes when docket changes how it turns text into a vector. A cached vector
+  with a value that is not finite, or of another length than most of the model's cached vectors, is a miss. A run
+  embeds only the texts the cache lacks, each once. A model whose every text is cached is neither
   hash-checked nor loaded. The `--embed-limit` estimate counts only the texts to embed.
 - **Judge replies.** For `cite` and `drift`, each reply is stored under a SHA-256 of the check, the hosted model's id, a
   prompt version, and the system and user prompts. The user prompt holds the code window and the text of each decision
   it names, with the path and line, so a change to any of them asks again. A cached reply is read as a fresh one would
-  be. It costs nothing and does not count against `--limit`. Only a reply that holds the JSON object asked for is kept;
-  a failed request or an unreadable reply is asked again next run.
+  be. It costs nothing and does not count against `--limit`. Only a reply that holds the JSON object asked for, with a
+  known answer and a confidence, is kept, and only such a reply is read back. A failed request or any other reply is
+  asked again next run.
 - **Same findings.** A run with a warm cache reports what a run without one reports, as long as the embedder and judge
   answer the same input the same way. Under a `--limit` that skips questions, a warm run answers at least the questions a
   cold run answers.
 - **Where.** `audit-cache` in docket's per-user cache directory, beside `models` (`%LOCALAPPDATA%\docket` on Windows,
   `$XDG_CACHE_HOME/docket` or `~/.cache/docket` elsewhere). `DOCKET_AUDIT_CACHE` overrides it. Nothing is written to
   the repository. One file per entry, written to a staging file and renamed into place, so concurrent runs share the
-  cache.
+  cache. On Unix the cache root and every directory and file docket creates under it are owner-only, whatever the
+  umask.
 - **Eviction.** A hit records its use at most once a day. At most once a day, a run deletes the entries unused for 30
-  days. Since every key hashes its inputs, an entry is never wrong, only unused.
+  days. Since every key hashes its inputs, a changed input never reuses an entry; an unused entry only waits to age out.
 - **Bypass.** `--no-cache` neither reads nor writes the cache.
 - **Output.** The run's stderr ends with how many embeddings were reused and computed, and with `--hosted`, how many
   judge replies were reused and asked. Its stdout does not mention the cache.

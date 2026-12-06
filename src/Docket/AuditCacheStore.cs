@@ -15,6 +15,7 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
     private const string SweptMarker = ".swept";
 
     private bool writeFailed;
+    private bool rootPrivate;
 
     public string Root { get; } = root;
 
@@ -65,8 +66,12 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
         var part = $"{path}.{Guid.NewGuid():N}.part";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllBytes(part, bytes);
+            CreatePrivate(Path.GetDirectoryName(path)!);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(part, options))
+                stream.Write(bytes);
             File.Move(part, path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -76,6 +81,33 @@ internal sealed class AuditCacheStore(string root, TimeProvider clock)
                 Console.Error.WriteLine($"docket audit: cache: cannot write to {Root}: {ex.Message}");
             writeFailed = true;
         }
+    }
+
+    /// <summary>
+    /// Creates <paramref name="dir"/> and the cache directories above it. Entries hold source and decision text, so on
+    /// Unix the cache root is made owner-only, whatever the umask, and so is each directory under it. On Windows the
+    /// per-user cache directory's ACL already keeps other users out.
+    /// </summary>
+    private void CreatePrivate(string dir)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(dir);
+            return;
+        }
+
+        const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        if (!rootPrivate)
+        {
+            Directory.CreateDirectory(Root, owner);
+            File.SetUnixFileMode(Root, owner);
+            rootPrivate = true;
+        }
+
+        var parent = Path.GetDirectoryName(dir)!;
+        if (!string.Equals(Path.GetFullPath(parent), Path.GetFullPath(Root), StringComparison.Ordinal))
+            Directory.CreateDirectory(parent, owner);
+        Directory.CreateDirectory(dir, owner);
     }
 
     /// <summary>

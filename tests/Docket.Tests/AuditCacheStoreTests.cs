@@ -48,6 +48,22 @@ public sealed class AuditCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void On_unix_the_cache_and_its_entries_are_owner_only()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        Store().WriteReply(AuditCache.VerdictKey("drift", "judge", "s", "u"), "{}");
+
+        const UnixFileMode others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        File.GetUnixFileMode(_root).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        foreach (var dir in Directory.EnumerateDirectories(_root, "*", SearchOption.AllDirectories))
+            (File.GetUnixFileMode(dir) & others).Should().Be(UnixFileMode.None, dir);
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            (File.GetUnixFileMode(file) & others).Should().Be(UnixFileMode.None, file);
+    }
+
+    [Fact]
     public void A_truncated_vector_is_a_miss()
     {
         var key = Key("a");
