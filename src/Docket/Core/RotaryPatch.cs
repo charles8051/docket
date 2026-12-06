@@ -109,8 +109,15 @@ public static class RotaryPatch
     /// of the cos cache built from the inverse frequencies. Null when the node is not of that shape, or its position
     /// input is anything other than an offset of zero.
     /// </summary>
+    /// <remarks>
+    /// Twice the cache width is the head size ONNX Runtime itself takes for a node without <c>num_heads</c>, so the
+    /// count states what the unpatched node already computes. A node that rotates only part of each head carries
+    /// <c>rotary_embedding_dim</c>, where the cache no longer gives the head size, and is not patched.
+    /// </remarks>
     private static long? HeadCount(Node node, Dictionary<string, Node> producers, Dictionary<string, Tensor> tensors)
     {
+        if (node.HasAttribute("rotary_embedding_dim"))
+            return null;
         var inputs = node.Inputs;
         if (inputs.Count < 4 || !tensors.TryGetValue(inputs[1], out var offset) || offset.Int64s is not [0])
             return null;
