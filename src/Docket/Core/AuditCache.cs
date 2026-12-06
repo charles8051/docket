@@ -102,7 +102,7 @@ public static class AuditCache
         return bytes;
     }
 
-    /// <summary>The vector <see cref="EncodeVector"/> stored, or null when the bytes are truncated, altered or of
+    /// <summary>The vector <see cref="EncodeVector"/> stored, or null when the bytes are empty, truncated, altered or of
     /// another format.</summary>
     public static float[]? DecodeVector(ReadOnlySpan<byte> bytes)
     {
@@ -110,7 +110,7 @@ public static class AuditCache
         if (bytes.Length < header + ChecksumLength || !bytes.StartsWith(VectorMagic))
             return null;
         var count = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes[VectorMagic.Length..]);
-        if (count < 0 || (long)count * sizeof(float) != bytes.Length - header - ChecksumLength)
+        if (count <= 0 || (long)count * sizeof(float) != bytes.Length - header - ChecksumLength)
             return null;
         if (!SHA256.HashData(bytes[..^ChecksumLength]).AsSpan(0, ChecksumLength).SequenceEqual(bytes[^ChecksumLength..]))
             return null;

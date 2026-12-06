@@ -105,8 +105,12 @@ public sealed class AuditCacheTests
     }
 
     [Fact]
+    public void An_empty_stored_vector_does_not_decode() =>
+        AuditCache.DecodeVector(AuditCache.EncodeVector([])).Should().BeNull();
+
+    [Fact]
     public void A_stored_vector_decodes_bit_for_bit() =>
-        Gen.Float.Array[0, 8].Sample(v =>
+        Gen.Float.Array[1, 8].Sample(v =>
             AuditCache.DecodeVector(AuditCache.EncodeVector(v))!.Select(BitConverter.SingleToInt32Bits)
                 .Should().Equal(v.Select(BitConverter.SingleToInt32Bits)));
 
