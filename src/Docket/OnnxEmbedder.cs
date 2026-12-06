@@ -149,15 +149,18 @@ internal sealed class OnnxEmbedder : IEmbedder
 internal static class ModelCache
 {
     /// <summary><c>DOCKET_MODEL_CACHE</c> when set; otherwise the per-user cache directory.</summary>
-    public static string Root()
+    public static string Root() =>
+        Environment.GetEnvironmentVariable("DOCKET_MODEL_CACHE") is { Length: > 0 } custom ? custom : Path.Combine(UserCache(), "models");
+
+    /// <summary>docket's per-user cache directory: <c>%LOCALAPPDATA%\docket</c> on Windows, otherwise
+    /// <c>$XDG_CACHE_HOME/docket</c> or <c>~/.cache/docket</c>.</summary>
+    public static string UserCache()
     {
-        if (Environment.GetEnvironmentVariable("DOCKET_MODEL_CACHE") is { Length: > 0 } custom)
-            return custom;
         if (OperatingSystem.IsWindows())
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "docket", "models");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "docket");
         var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
         var cache = xdg is { Length: > 0 } ? xdg : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
-        return Path.Combine(cache, "docket", "models");
+        return Path.Combine(cache, "docket");
     }
 
     public static string Directory(EmbedModels.Model model) => Path.Combine(Root(), model.Name, model.Revision[..12]);

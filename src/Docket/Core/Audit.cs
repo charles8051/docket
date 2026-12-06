@@ -214,6 +214,9 @@ public static partial class Audit
         return verdict.Explanation.Length == 0 ? line : $"{line}\n    {verdict.Explanation}";
     }
 
+    /// <summary>Whether a reply holds the JSON object the prompts ask for. Only such a reply is worth keeping.</summary>
+    public static bool Readable(string reply) => JsonRoot(reply) is not null;
+
     /// <summary>The first JSON object in a reply, perhaps wrapped in prose or a code fence, or null.</summary>
     private static JsonElement? JsonRoot(string reply)
     {

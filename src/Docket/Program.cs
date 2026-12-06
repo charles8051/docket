@@ -14,7 +14,7 @@ const string Usage = """
     docket audit    [--repo <dir>] [--hosted openrouter] [--check drift|cite]... [--model <id>] [--embed onnx|local|openrouter]
                     [--embed-model <id>[,<id>...]] [--min-agree <n>] [--embed-endpoint <url>] [--embed-limit <tokens|all>]
                     [--cite-margin <x>] [--since <rev>] [--limit <n|all>] [--download-model] [--install-gpu] [--drift-only] [--review <path:line>|all]... [--note <why>] [--by <name>]
-                    [--prune] [<path>...]
+                    [--prune] [--no-cache] [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -71,6 +71,9 @@ const string Usage = """
       --note                 audit: the reason, written above each entry --review adds
       --by                   audit: who reviewed it, written into each entry (default: human)
       --prune                audit: remove reviewed entries that no longer match a finding
+      --no-cache             audit: neither reuse nor keep embeddings and judge replies. By default each is kept in the
+                             per-user cache, keyed by every input that shapes it, and unused entries go after 30 days;
+                             DOCKET_AUDIT_CACHE moves the cache
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
@@ -104,6 +107,7 @@ var review = new List<string>();
 string? note = null;
 var by = "human";
 var prune = false;
+var noCache = false;
 var checks = new List<string>();
 string? embed = null;
 string? embedModel = null;
@@ -192,6 +196,9 @@ for (var i = 1; i < args.Length; i++)
         case "--by" when verb == "audit" && i + 1 < args.Length && args[i + 1].Trim().Length > 0:
             by = args[++i].Trim();
             break;
+        case "--no-cache" when verb == "audit":
+            noCache = true;
+            break;
         case "--prune" when verb == "audit":
             prune = true;
             break;
@@ -261,7 +268,8 @@ try
                 hosted, model, limit, driftOnly,
                 checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
                 embed ?? "onnx", embedModel, embedEndpoint, citeMargin, embedLimit, downloadModel, installGpu,
-                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed, review, note, by, prune, minAgree);
+                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed, review, note, by, prune, minAgree,
+                noCache ? null : AuditCacheStore.DefaultRoot());
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;
