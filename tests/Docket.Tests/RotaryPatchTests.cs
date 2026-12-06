@@ -55,6 +55,12 @@ public sealed class RotaryPatchTests
     public void A_node_that_rotates_part_of_each_head_is_left_alone() =>
         RotaryPatch.Apply(Model(offset: 0, rotaryDim: 2)).Should().BeNull();
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public void A_node_that_names_its_whole_head_as_rotated_is_patched(long rotaryDim) =>
+        RotaryPatch.Apply(Model(offset: 0, rotaryDim: rotaryDim, rotaryDimSet: true)).Should().NotBeNull();
+
     [Fact]
     public void A_patched_model_is_left_alone() =>
         RotaryPatch.Apply(RotaryPatch.Apply(Model(offset: 0))!).Should().BeNull();
@@ -101,7 +107,7 @@ public sealed class RotaryPatchTests
     /// x [b, s, 12] split into q (two heads of 4) and k (one head of 4), each rotated against a cos and sin cache built
     /// for the sequence from two inverse frequencies, with a position offset, as the EmbeddingGemma 2 export does.
     /// </summary>
-    private static byte[] Model(long offset, bool castCache = false, long rotaryDim = 0)
+    private static byte[] Model(long offset, bool castCache = false, long rotaryDim = 0, bool rotaryDimSet = false)
     {
         List<Field> Node(string op, string[] inputs, string[] outputs, string domain = "", params List<Field>[] attributes) =>
         [
@@ -109,7 +115,7 @@ public sealed class RotaryPatchTests
             .. attributes.Select(a => Field.Of(5, a)), .. domain.Length > 0 ? [Field.Of(7, domain)] : Array.Empty<Field>(),
         ];
         List<Field> Int(string name, long value) => [Field.Of(1, name), Field.Of(3, value), Field.Of(20, 2)];
-        List<Field>[] Rotary() => rotaryDim > 0 ? [Int("interleaved", 0), Int("rotary_embedding_dim", rotaryDim)] : [Int("interleaved", 0)];
+        List<Field>[] Rotary() => rotaryDim > 0 || rotaryDimSet ? [Int("interleaved", 0), Int("rotary_embedding_dim", rotaryDim)] : [Int("interleaved", 0)];
         List<Field> Tensor(string name, long[] dims, int type, byte[] raw) =>
             [.. dims.Select(d => Field.Of(1, d)), Field.Of(2, type), Field.Of(8, name), new Field(9, Wire.Bytes, 0, raw)];
         List<Field> Int64s(string name, long[] dims, params long[] values) =>

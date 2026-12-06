@@ -33,8 +33,13 @@ public static class RotaryPatch
 
         public string Domain => Text(NodeDomain);
 
-        public bool HasAttribute(string name) =>
-            Fields.Where(f => f.Number == NodeAttribute).Any(a => Read(a.Bytes).Any(f => f.Number == AttrName && f.Text == name));
+        public bool HasAttribute(string name) => Attribute(name) is not null;
+
+        /// <summary>The integer value of the named attribute, or null when the node does not carry it.</summary>
+        public long? Int(string name) => Attribute(name)?.LastOrDefault(f => f.Number == AttrInt).Int64;
+
+        private List<Field>? Attribute(string name) =>
+            Fields.Where(f => f.Number == NodeAttribute).Select(a => Read(a.Bytes)).FirstOrDefault(a => a.Any(f => f.Number == AttrName && f.Text == name));
 
         private string Text(int number) => Fields.LastOrDefault(f => f.Number == number) is { Wire: Wire.Bytes } f ? f.Text : "";
     }
@@ -111,13 +116,12 @@ public static class RotaryPatch
     /// </summary>
     /// <remarks>
     /// Twice the cache width is the head size ONNX Runtime itself takes for a node without <c>num_heads</c>, so the
-    /// count states what the unpatched node already computes. A node that rotates only part of each head carries
-    /// <c>rotary_embedding_dim</c>, where the cache no longer gives the head size, and is not patched.
+    /// count states what the unpatched node already computes. A node that rotates only part of each head sets
+    /// <c>rotary_embedding_dim</c> below the head size, where the cache no longer gives the head size, and is not
+    /// patched. Zero, or the head size itself, rotates the whole head.
     /// </remarks>
     private static long? HeadCount(Node node, Dictionary<string, Node> producers, Dictionary<string, Tensor> tensors)
     {
-        if (node.HasAttribute("rotary_embedding_dim"))
-            return null;
         var inputs = node.Inputs;
         if (inputs.Count < 4 || !tensors.TryGetValue(inputs[1], out var offset) || offset.Int64s is not [0])
             return null;
@@ -139,6 +143,8 @@ public static class RotaryPatch
             return null;
 
         var head = 2 * frequencies.Dims[^1];
+        if (node.Int("rotary_embedding_dim") is > 0 and var rotated && rotated != head)
+            return null;
         var width = sizes.Int64s[part];
         return width > 0 && width % head == 0 ? width / head : null;
     }
