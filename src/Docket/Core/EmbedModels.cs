@@ -13,10 +13,15 @@ public static class EmbedModels
     /// <param name="MaxTokens">Tokens embedded per text, special tokens included; the rest is cut.</param>
     /// <param name="CiteMargin">How far another decision must beat the cited one before the citation is flagged.
     /// Models spread their similarities differently, so each gets its own.</param>
+    /// <param name="Export">Names the export when a name and revision once named a different one, so vectors cached
+    /// for the old export are not reused.</param>
     public sealed record Model(string Name, string Revision, string License, IReadOnlyList<File> Files, int MaxTokens,
-        double CiteMargin = DefaultCiteMargin)
+        double CiteMargin = DefaultCiteMargin, string? Export = null)
     {
         public long Size => Files.Sum(f => f.Size);
+
+        /// <summary>The revision part of an embedding cache key.</summary>
+        public string CacheRevision => Export is null ? Revision : $"{Revision}+{Export}";
     }
 
     /// <summary>The query and document prefixes a model was trained with. Docket asks which decision a piece of code
@@ -81,13 +86,14 @@ public static class EmbedModels
             new("model.onnx_data", $"{Gemma}/onnx/model.onnx_data", "9fd452bfc6916e5a92f080f8dada35598ca4512b21c65897d4c5974d5f9630a2", 1_084_170_240),
             new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
         ], MaxTokens: 1024, CiteMargin: 0.015),
-        // int8 keeps 577 of fp32's 584 cite flags; q4 kept 464 and is not offered.
+        // int8 keeps 577 of fp32's 584 cite flags; q4 kept 464 and is not offered. Builds of main before 0.12 ran the fp16
+        // export under this name and revision, hence the Export.
         new("embeddinggemma-2", "daa72c51243991dfcaf9f9137d2c573d8f7790c0", "Apache-2.0",
         [
             new("model.onnx", $"{Gemma}/onnx/model_quantized.onnx", "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953", 495_165),
             new("model_quantized.onnx_data", $"{Gemma}/onnx/model_quantized.onnx_data", "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b", 313_724_928),
             new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
-        ], MaxTokens: 1024, CiteMargin: 0.015),
+        ], MaxTokens: 1024, CiteMargin: 0.015, Export: "int8"),
     ];
 
     /// <summary>The text model of google/embeddinggemma-2 (Apache-2.0), exported to ONNX by onnx-community. Its vision and

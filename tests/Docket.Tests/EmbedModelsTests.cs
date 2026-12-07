@@ -30,6 +30,18 @@ public sealed class EmbedModelsTests
             Enum.GetValues<EmbedModels.Effort>().SelectMany(e => new[] { false, true }.SelectMany(g => EmbedModels.ForEffort(e, g))));
 
     [Fact]
+    public void Int8_EmbeddingGemma_does_not_reuse_vectors_cached_for_the_fp16_export_that_had_its_name()
+    {
+        var gemma = EmbedModels.Find("embeddinggemma-2")!;
+        gemma.CacheRevision.Should().NotBe(gemma.Revision);
+    }
+
+    [Fact]
+    public void Other_models_keep_their_revision_as_the_cache_revision_so_cached_vectors_are_reused() =>
+        EmbedModels.Catalog.Where(m => m.Name != "embeddinggemma-2")
+            .Should().OnlyContain(m => m.CacheRevision == m.Revision);
+
+    [Fact]
     public void Lookup_ignores_case() =>
         EmbedModels.Find("CodeRankEmbed")!.Name.Should().Be("coderankembed");
 

@@ -193,7 +193,7 @@ internal static class AuditCommand
                 var modelName = catalogued.Name;
                 var prefixes = EmbedModels.PrefixesFor(modelName);
                 List<string> texts = [.. candidates.Select(c => prefixes.Decision + c.Text), .. sites.Select(x => prefixes.Code + x.Snippet)];
-                var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued.Revision, t)).ToList();
+                var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued.CacheRevision, t)).ToList();
                 var cached = AuditCache.Usable(cache?.ReadVectors(keys) ?? new Dictionary<string, float[]>());
                 var textOf = new Dictionary<string, string>(StringComparer.Ordinal);
                 for (var i = 0; i < keys.Count; i++)
