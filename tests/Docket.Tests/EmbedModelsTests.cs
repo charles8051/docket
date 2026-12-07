@@ -6,17 +6,28 @@ namespace Docket.Tests;
 /// <summary>The local embedder catalog and input prefixes. Pure.</summary>
 public sealed class EmbedModelsTests
 {
-    [Fact]
-    public void The_default_model_is_catalogued() =>
-        EmbedModels.Find(EmbedModels.Default).Should().NotBeNull();
+    [Theory]
+    [InlineData(EmbedModels.Effort.Standard, false, new[] { "embeddinggemma-2" })]
+    [InlineData(EmbedModels.Effort.Standard, true, new[] { "embeddinggemma-2-fp32" })]
+    [InlineData(EmbedModels.Effort.Extra, false, new[] { "embeddinggemma-2", "gte-modernbert" })]
+    [InlineData(EmbedModels.Effort.Extra, true, new[] { "embeddinggemma-2-fp32", "gte-modernbert-fp32" })]
+    [InlineData(EmbedModels.Effort.Max, false, new[] { "embeddinggemma-2", "gte-modernbert", "coderankembed" })]
+    [InlineData(EmbedModels.Effort.Max, true, new[] { "embeddinggemma-2-fp32", "gte-modernbert-fp32", "coderankembed-fp32" })]
+    public void Each_effort_level_runs_its_models_with_fp32_on_a_GPU(EmbedModels.Effort effort, bool gpu, string[] expected) =>
+        EmbedModels.ForEffort(effort, gpu).Should().Equal(expected);
 
     [Fact]
-    public void A_GPU_gets_the_full_precision_model()
+    public void Every_model_an_effort_level_runs_is_catalogued()
     {
-        EmbedModels.DefaultFor(gpu: true).Should().Be("coderankembed-fp32");
-        EmbedModels.DefaultFor(gpu: false).Should().Be(EmbedModels.Default);
-        EmbedModels.Find(EmbedModels.GpuDefault).Should().NotBeNull();
+        foreach (var effort in Enum.GetValues<EmbedModels.Effort>())
+            foreach (var gpu in new[] { false, true })
+                EmbedModels.ForEffort(effort, gpu).Should().OnlyContain(name => EmbedModels.Find(name) != null);
     }
+
+    [Fact]
+    public void Every_catalogued_model_is_run_by_some_effort_level() =>
+        EmbedModels.Catalog.Select(m => m.Name).Should().BeSubsetOf(
+            Enum.GetValues<EmbedModels.Effort>().SelectMany(e => new[] { false, true }.SelectMany(g => EmbedModels.ForEffort(e, g))));
 
     [Fact]
     public void Lookup_ignores_case() =>
@@ -32,7 +43,7 @@ public sealed class EmbedModelsTests
 
     [Fact]
     public void A_model_outside_the_catalog_gets_the_default_cite_margin() =>
-        EmbedModels.CiteMarginFor("mistralai/codestral-embed-2505").Should().Be(EmbedModels.DefaultCiteMargin);
+        EmbedModels.CiteMarginFor("no-such-model").Should().Be(EmbedModels.DefaultCiteMargin);
 
     [Fact]
     public void Gte_modernbert_takes_no_prefixes() =>
@@ -46,7 +57,7 @@ public sealed class EmbedModelsTests
     [Fact]
     public void Each_EmbeddingGemma_export_takes_its_code_retrieval_prompts_and_margin()
     {
-        foreach (var name in new[] { "embeddinggemma-2", "embeddinggemma-2-int8", "embeddinggemma-2-fp32" })
+        foreach (var name in new[] { "embeddinggemma-2", "embeddinggemma-2-fp32" })
         {
             EmbedModels.Find(name).Should().NotBeNull();
             EmbedModels.PrefixesFor(name).Decision.Should().Be("task: code retrieval | query: ");
@@ -85,18 +96,13 @@ public sealed class EmbedModelsTests
             new EmbedModels.Prefixes("Represent this query for searching relevant code: ", ""));
 
     [Fact]
-    public void Nomic_text_models_prefix_both_sides() =>
-        EmbedModels.PrefixesFor("text-embedding-nomic-embed-text-v1.5").Should().Be(
-            new EmbedModels.Prefixes("search_document: ", "search_query: "));
-
-    [Fact]
     public void Other_models_get_no_prefix() =>
-        EmbedModels.PrefixesFor("mistralai/codestral-embed-2505").Should().Be(new EmbedModels.Prefixes("", ""));
+        EmbedModels.PrefixesFor("no-such-model").Should().Be(new EmbedModels.Prefixes("", ""));
 
     [Fact]
     public void A_model_is_cached_under_its_name_and_revision()
     {
-        var model = EmbedModels.Find(EmbedModels.Default)!;
+        var model = EmbedModels.Find("coderankembed")!;
         ModelCache.Directory(model).Should().EndWith(Path.Combine(model.Name, model.Revision[..12]));
     }
 

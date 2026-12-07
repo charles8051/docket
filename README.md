@@ -196,36 +196,36 @@ whose report becomes empty keeps its comment, rewritten to say so.
 `status`. Many decisions shape process rather than code, so an uncited decision is not an error. It needs `citations`
 in `.docket.json`. In `--graph` output, each doc and decision lists the citations that name it under `citedBy`.
 
-`docket audit` looks for citations that name the wrong decision. It runs CodeRankEmbed in-process to rank each cited
-decision against the others in its doc, and lists the citations whose code sits closer to another decision. Nothing
-leaves the machine. The first run needs `--download-model` to fetch the 139 MB model into the per-user cache. On
-Windows with NVIDIA's TensorRT-RTX provider installed through Windows ML, it runs on the GPU with the 548 MB fp32
-model instead. `--install-gpu` has Windows ML install that provider, machine-wide, on a machine that supports it.
-`--embed-model gte-modernbert` runs Alibaba-NLP's gte-modernbert-base, which flags different citations.
-`--embed-model embeddinggemma-2` runs the text model of Google's EmbeddingGemma 2, a 542 MB fp16 export that
-TensorRT-RTX runs on the GPU.
-`--embed-model coderankembed,gte-modernbert` runs both and lists first the citations both flag, with each model's
-margin. A citation several models flag is far more often wrong than one only a single model flags. `--min-agree 2`
-lists only those, and with `--hosted` asks the model about only those.
+`docket audit` looks for citations that name the wrong decision. It runs embedding models in-process to rank each
+cited decision against the others in its doc, and lists the citations whose code sits closer to another decision.
+Nothing leaves the machine. It suits a nightly job better than a check on every pull request.
 
-Most flags are citations a reader would keep. Whoever reads them, usually the agent that ran the audit, fixes the
-wrong ones and records the rest: with `reviewed` set in `.docket.json`,
+`--effort` sets how many models rank the citations:
+
+| Effort | Models | Download on CPU | Download on GPU |
+|---|---|---|---|
+| `standard` (default) | EmbeddingGemma 2 | 346 MB | 1.12 GB |
+| `extra` | adds gte-modernbert | 500 MB | 1.72 GB |
+| `max` | adds CodeRankEmbed | 639 MB | 2.26 GB |
+
+The first run needs `--download-model` to fetch the models into the per-user cache. On Windows with NVIDIA's
+TensorRT-RTX provider installed through Windows ML, each model runs on the GPU with its fp32 export. `--install-gpu`
+has Windows ML install that provider, machine-wide, on a machine that supports it. With `extra` or `max`, the
+citations more models flag are listed first, with each model's margin. A citation several models flag is far more
+often wrong than one only a single model flags. `--min-agree 2` lists only those.
+
+Most flags are citations a reader would keep. Whoever runs the audit, usually an agent, reads each finding's code and
+both decisions, fixes the wrong citations and records the rest: with `reviewed` set in `.docket.json`,
 `docket audit <file> --review <path:line> --by <name> --note "<why>"` writes an entry that hides that finding until
 its code or either decision changes. `--review all` marks every current finding as read, and `--prune` drops entries
 that no longer match.
 
-`docket audit --hosted openrouter` adds a model. It is asked only about the citations the ranking flagged, and also
-whether the code around each citation still does what the cited decision says. It is experimental and advisory: it
-exits 0 whatever the model answers. Each model request is billable and carries decision text and an unredacted
-window of source, so it reads its key from `OPENROUTER_API_KEY` and stops after 25 model questions by default. The
-output says how many it skipped. `--embed openrouter` embeds on OpenRouter instead, capped by `--embed-limit`
-(default 1000000 tokens, estimated and checked before anything is sent). Narrow the run with paths or
-`--since <rev>`, or pass `--limit all`.
+A run keeps each embedding in the per-user cache, keyed by a hash of everything that shapes it. A later run embeds
+only the citations whose code, decisions or model changed. Entries unused for 30 days are removed. `--no-cache`
+bypasses the cache, and `DOCKET_AUDIT_CACHE` moves it.
 
-A run keeps each embedding and each model reply in the per-user cache, keyed by a hash of everything that shapes it.
-A later run embeds and asks only about citations whose code, decisions or model changed, so a repeat `--hosted` run
-is not billed again for the same questions. Entries unused for 30 days are removed. `--no-cache` bypasses the cache,
-and `DOCKET_AUDIT_CACHE` moves it.
+`--hosted openrouter`, which asked a hosted model to judge the findings and ran the `drift` check, is deprecated and
+will be removed, along with `--model`, `--limit`, `--check` and `--drift-only`.
 
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
