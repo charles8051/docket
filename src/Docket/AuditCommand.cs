@@ -6,14 +6,15 @@ namespace Docket;
 /// <summary>
 /// Shell for <c>docket audit</c>. Selects the citations to audit, then runs two checks:
 /// <list type="bullet">
-/// <item><c>cite</c>: embeds the decisions and the citing code, ranks each cited decision against its doc's other
-/// decisions (<see cref="CitationFit"/>), and reports the citations the embedder placed closer to a sibling. With a
-/// hosted model, the model is asked which of the two decisions the code carries out, and only its answers are
-/// reported. The embedder is the cheap pass over every citation; the model sees only its hits.</item>
-/// <item><c>drift</c>: asks the model whether the code around each citation does what its decision says.</item>
+/// <item><c>cite</c>: embeds the decisions and the citing code in-process with the models <c>--effort</c> picks, ranks
+/// each cited decision against its doc's other decisions (<see cref="CitationFit"/>), and reports the citations the
+/// models placed closer to a sibling. The agent or person running the audit judges each finding.</item>
+/// <item><c>drift</c>, deprecated with <c>--hosted</c>: asks a hosted model whether the code around each citation does
+/// what its decision says.</item>
 /// </list>
-/// By default nothing leaves the machine: the embedder runs in-process and no model is asked. The model calls share
-/// one budget, <c>--limit</c>, spent on <c>cite</c> first because its questions are targeted.
+/// Nothing leaves the machine unless <c>--hosted</c> is passed. With it, a hosted model is also asked which of the two
+/// decisions each flagged citation carries out. The model calls share one budget, <c>--limit</c>, spent on <c>cite</c>
+/// first because its questions are targeted.
 /// </summary>
 internal static class AuditCommand
 {
@@ -23,11 +24,8 @@ internal static class AuditCommand
         int? Limit,
         bool DriftOnly,
         IReadOnlyList<string> Checks,
-        string? Embed,
-        string? EmbedModel,
-        string EmbedEndpoint,
+        EmbedModels.Effort Effort,
         double? CiteMargin,
-        long? EmbedLimit,
         bool DownloadModel = false,
         bool InstallGpu = false,
         string? ReviewedFile = null,
@@ -100,8 +98,6 @@ internal static class AuditCommand
         var runDrift = s.Checks.Contains("drift");
         if (!hosted && runDrift)
             return Fail("the drift check asks a hosted model; pass --hosted openrouter to allow it");
-        if (!hosted && runCite && s.Embed == "openrouter")
-            return Fail("--embed openrouter sends decision text and source code to a hosted embedder; pass --hosted openrouter to allow it");
 
         var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
         if (hosted && string.IsNullOrWhiteSpace(key))
@@ -137,11 +133,13 @@ internal static class AuditCommand
         var reviewedCount = 0;
 
         if (hosted)
+        {
+            Console.Error.WriteLine("docket audit: --hosted is deprecated and will be removed; read each finding and judge it yourself");
             Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
+        }
         var budget = s.Limit ?? int.MaxValue;
         using var client = hosted ? new OpenRouter(key!, s.Model) : null;
         var usage = new List<Usage>();
-        var embedCost = 0.0;
 
         // Vectors and judge replies from earlier runs, keyed by every input that shapes them. Never in the repository.
         var cache = s.CacheRoot is null ? null : new AuditCacheStore(s.CacheRoot, TimeProvider.System);
@@ -161,23 +159,7 @@ internal static class AuditCommand
             var docs = sites.Select(x => all.First(c => c.Decision.Id == x.Citation.Target).Decision.DocId).ToHashSet(StringComparer.Ordinal);
             var candidates = all.Where(c => docs.Contains(c.Decision.DocId)).ToList();
 
-            // Several models may rank the same citations; each embeds in turn and is released before the next loads.
-            var names = s.EmbedModel is null
-                ? [s.Embed switch
-                {
-                    "onnx" => EmbedModels.DefaultFor(GpuProviders.Registered.Count > 0),
-                    "openrouter" => "mistralai/codestral-embed-2505",
-                    _ => "text-embedding-nomic-embed-text-v1.5",
-                }]
-                : s.EmbedModel.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (names.Count == 0)
-                return Fail("cite: --embed-model names no model");
-            if (names.Count > 1 && s.CiteMargin is not null)
-                return Fail("cite: --cite-margin sets one margin; with several models each uses its own");
-            if (s.MinAgree > names.Count)
-                return Fail($"cite: --min-agree {s.MinAgree} is more than the {names.Count} model(s) named");
-
-            if (s.Embed == "onnx" && s.InstallGpu)
+            if (s.InstallGpu)
             {
                 string? failure;
                 try
@@ -193,19 +175,25 @@ internal static class AuditCommand
                     return Fail($"cite: --install-gpu: {failure}");
             }
 
-            // Every model's texts are looked up before anything is embedded, so the token estimate and the model checks
-            // cover only what the cache lacks.
-            var source = s.Embed == "local" ? s.EmbedEndpoint : s.Embed!;
+            // Several models may rank the same citations; each embeds in turn and is released before the next loads.
+            var names = EmbedModels.ForEffort(s.Effort, GpuProviders.Registered.Count > 0);
+            var effort = s.Effort.ToString().ToLowerInvariant();
+            if (names.Count > 1 && s.CiteMargin is not null)
+                return Fail($"cite: --cite-margin sets one margin; --effort {effort} runs {names.Count} models, each with its own");
+            if (s.MinAgree > names.Count)
+                return Fail($"cite: --min-agree {s.MinAgree} is more than the {names.Count} model(s) --effort {effort} runs");
+
+            // Every model's texts are looked up before anything is embedded, so the model checks cover only what the
+            // cache lacks. The source stays in the key so vectors cached by earlier versions are reused.
+            const string source = "onnx";
             var plans = new List<EmbedPlan>();
             foreach (var name in names)
             {
-                var catalogued = s.Embed == "onnx" ? EmbedModels.Find(name) : null;
-                if (s.Embed == "onnx" && catalogued is null)
-                    return Fail($"cite: no onnx model named {name}; known: {string.Join(", ", EmbedModels.Catalog.Select(m => m.Name))}");
-                var modelName = catalogued?.Name ?? name;
+                var catalogued = EmbedModels.Find(name)!;
+                var modelName = catalogued.Name;
                 var prefixes = EmbedModels.PrefixesFor(modelName);
                 List<string> texts = [.. candidates.Select(c => prefixes.Decision + c.Text), .. sites.Select(x => prefixes.Code + x.Snippet)];
-                var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued?.Revision, t)).ToList();
+                var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued.CacheRevision, t)).ToList();
                 var cached = AuditCache.Usable(cache?.ReadVectors(keys) ?? new Dictionary<string, float[]>());
                 var textOf = new Dictionary<string, string>(StringComparer.Ordinal);
                 for (var i = 0; i < keys.Count; i++)
@@ -216,20 +204,10 @@ internal static class AuditCommand
                 embedComputed += keys.Count - keys.Count(cached.ContainsKey);
             }
 
-            if (s.Embed == "openrouter")
-            {
-                // Every selected citation is embedded by every model, so --limit does not bound this spend;
-                // --embed-limit does. The estimate is four characters to a token, checked before anything is sent.
-                var tokens = plans.Sum(p => p.Misses.Sum(m => (long)m.Text.Length)) / 4;
-                if (s.EmbedLimit is { } cap && tokens > cap)
-                    return Fail($"cite: about {tokens} tokens to embed on OpenRouter, over --embed-limit {cap}; narrow by path or --since, or raise --embed-limit");
-                Console.Error.WriteLine($"docket audit: cite: about {tokens} tokens of embedding, billed by OpenRouter");
-            }
-
             // A model whose every text is cached is neither checked nor loaded.
             foreach (var plan in plans)
             {
-                if (plan.Catalogued is null || plan.Misses.Count == 0)
+                if (plan.Misses.Count == 0)
                     continue;
                 var failure = await PrepareAsync(s, plan.Catalogued);
                 if (failure is not null)
@@ -239,8 +217,7 @@ internal static class AuditCommand
             var runs = new List<CiteAgreement.Run>();
             foreach (var plan in plans)
             {
-                // A catalogued margin fits the catalogued export; the same name behind an API gets the API default.
-                var citeMargin = s.CiteMargin ?? (s.Embed == "onnx" ? EmbedModels.CiteMarginFor(plan.Model) : EmbedModels.DefaultCiteMargin);
+                var citeMargin = s.CiteMargin ?? plan.Catalogued.CiteMargin;
                 var label = names.Count > 1 ? $"cite: {plan.Model}" : "cite";
                 var computed = new Dictionary<string, float[]>(StringComparer.Ordinal);
                 var cachedUse = plan.Cached;
@@ -250,7 +227,7 @@ internal static class AuditCommand
                 }
                 else
                 {
-                    var (embedder, failed) = Open(s, plan.Model, plan.Catalogued, key);
+                    var (embedder, failed) = Open(plan.Catalogued);
                     if (embedder is null)
                         return Fail(failed!);
                     using var _ = embedder;
@@ -265,7 +242,7 @@ internal static class AuditCommand
                         var gate = new Lock();
                         void Progress(int done)
                         {
-                            // One line per tenth of the work, so a slow hosted run shows it is moving.
+                            // One line per tenth of the work, so a slow run shows it is moving.
                             lock (gate)
                             {
                                 var tenth = done * 10 / total;
@@ -276,8 +253,7 @@ internal static class AuditCommand
                             }
                         }
 
-                        var (vectors, cost) = await embedder.EmbedAsync([.. plan.Misses.Select(m => m.Text)], Progress, CancellationToken.None);
-                        embedCost += cost;
+                        var vectors = await embedder.EmbedAsync([.. plan.Misses.Select(m => m.Text)], Progress, CancellationToken.None);
                         var stored = plan.Misses.Select(m => m.Key).Zip(vectors).ToList();
 
                         // A cached vector of another length than the embedder now produces is a miss too.
@@ -285,8 +261,7 @@ internal static class AuditCommand
                         var stray = plan.Cached.Keys.Where(k => !cachedUse.ContainsKey(k)).ToList();
                         if (stray.Count > 0)
                         {
-                            var (again, cost2) = await embedder.EmbedAsync([.. stray.Select(k => plan.TextOf[k])], null, CancellationToken.None);
-                            embedCost += cost2;
+                            var again = await embedder.EmbedAsync([.. stray.Select(k => plan.TextOf[k])], null, CancellationToken.None);
                             stored.AddRange(stray.Zip(again));
                             embedComputed += plan.Keys.Count(stray.Contains);
                             embedReused -= plan.Keys.Count(stray.Contains);
@@ -298,7 +273,7 @@ internal static class AuditCommand
                             cache?.WriteVector(k, v);
                         }
                     }
-                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or UriFormatException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+                    catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
                     {
                         return Fail($"{label}: {ex.Message}");
                     }
@@ -394,9 +369,9 @@ internal static class AuditCommand
 
         if (client is not null)
         {
-            var cost = usage.Sum(u => u.Cost) + embedCost;
+            var cost = usage.Sum(u => u.Cost);
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000} (embedding ${embedCost:0.0000})"));
+                $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000}"));
         }
 
         return Done();
@@ -503,29 +478,22 @@ internal static class AuditCommand
     /// held, and the texts it lacked, each once.</summary>
     private sealed record EmbedPlan(
         string Model,
-        EmbedModels.Model? Catalogued,
+        EmbedModels.Model Catalogued,
         IReadOnlyList<string> Keys,
         IReadOnlyDictionary<string, float[]> Cached,
         IReadOnlyList<(string Key, string Text)> Misses,
         IReadOnlyDictionary<string, string> TextOf);
 
-    /// <summary>Opens the embedder for one model: a prepared onnx model, or a model behind an embeddings API. Null
-    /// with the reason when it cannot.</summary>
-    private static (IEmbedder? Embedder, string? Failure) Open(Settings s, string name, EmbedModels.Model? model, string? key)
+    /// <summary>Opens a prepared onnx model, or says why it cannot.</summary>
+    private static (OnnxEmbedder? Embedder, string? Failure) Open(EmbedModels.Model model)
     {
         try
         {
-            if (model is not null)
-                return (OnnxEmbedder.Open(model), null);
-            return (s.Embed == "openrouter" ? HttpEmbedder.OpenRouter(key!, name) : HttpEmbedder.Local(s.EmbedEndpoint, name), null);
+            return (OnnxEmbedder.Open(model), null);
         }
-        catch (Exception ex) when (model is not null && ex is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or InvalidOperationException)
+        catch (Exception ex) when (ex is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or InvalidOperationException)
         {
             return (null, $"cite: {model.Name} did not load: {ex.Message}");
-        }
-        catch (Exception ex) when (model is null && ex is InvalidOperationException or UriFormatException)
-        {
-            return (null, $"cite: --embed-endpoint {s.EmbedEndpoint}: {ex.Message}");
         }
     }
 

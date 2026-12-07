@@ -10,7 +10,7 @@ namespace Docket;
 /// machine. The vector is the graph's own <c>sentence_embedding</c> when it has one, else the classification token's final
 /// hidden state, scaled to unit length.
 /// </summary>
-internal sealed class OnnxEmbedder : IEmbedder
+internal sealed class OnnxEmbedder : IDisposable
 {
     private const int Batch = 16;
 
@@ -100,15 +100,18 @@ internal sealed class OnnxEmbedder : IEmbedder
 
     public string Model { get; }
 
+    /// <summary>Where the text is embedded, for the run's output.</summary>
     public string Where { get; }
 
     /// <summary>Opens a model from the cache. Call <see cref="ModelCache.UnverifiedAsync"/> first.</summary>
     public static OnnxEmbedder Open(EmbedModels.Model model) => new(model, ModelCache.Directory(model));
 
-    public Task<(IReadOnlyList<float[]> Vectors, double Cost)> EmbedAsync(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct) =>
+    /// <summary>One vector per text, in order.</summary>
+    /// <param name="progress">Called with the number of texts embedded so far, after each batch.</param>
+    public Task<IReadOnlyList<float[]>> EmbedAsync(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct) =>
         Task.Run(() => Embed(texts, progress, ct), ct);
 
-    private (IReadOnlyList<float[]>, double) Embed(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct)
+    private IReadOnlyList<float[]> Embed(IReadOnlyList<string> texts, Action<int>? progress, CancellationToken ct)
     {
         var ids = texts.Select(Encode).ToArray();
         var vectors = new float[texts.Count][];
@@ -124,7 +127,7 @@ internal sealed class OnnxEmbedder : IEmbedder
             progress?.Invoke(start + batch.Length);
         }
 
-        return (vectors, 0);
+        return vectors;
     }
 
     private long[] Encode(string text) => tokenizer.Encode(text, maxTokens);

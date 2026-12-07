@@ -13,36 +13,48 @@ public static class EmbedModels
     /// <param name="MaxTokens">Tokens embedded per text, special tokens included; the rest is cut.</param>
     /// <param name="CiteMargin">How far another decision must beat the cited one before the citation is flagged.
     /// Models spread their similarities differently, so each gets its own.</param>
+    /// <param name="Export">Names the export when a name and revision once named a different one, so vectors cached
+    /// for the old export are not reused.</param>
     public sealed record Model(string Name, string Revision, string License, IReadOnlyList<File> Files, int MaxTokens,
-        double CiteMargin = DefaultCiteMargin)
+        double CiteMargin = DefaultCiteMargin, string? Export = null)
     {
         public long Size => Files.Sum(f => f.Size);
+
+        /// <summary>The revision part of an embedding cache key.</summary>
+        public string CacheRevision => Export is null ? Revision : $"{Revision}+{Export}";
     }
 
     /// <summary>The query and document prefixes a model was trained with. Docket asks which decision a piece of code
     /// carries out, so the decision is the document for one model family and the query for another.</summary>
     public sealed record Prefixes(string Decision, string Code);
 
-    public const string Default = "coderankembed";
+    /// <summary>How many models rank the citations. Each level adds a model that flags different citations.</summary>
+    public enum Effort { Standard, Extra, Max }
 
-    /// <summary>The default when a GPU provider is registered. GPU providers such as TensorRT-RTX cannot run the int8
-    /// export's dynamically quantized operators and leave the whole graph on the CPU, so the GPU gets fp32.</summary>
-    public const string GpuDefault = "coderankembed-fp32";
-
-    /// <summary>The cite margin for a model docket does not catalog, such as one behind an embeddings API.</summary>
+    /// <summary>The cite margin for a model docket does not catalog.</summary>
     public const double DefaultCiteMargin = 0.05;
 
-    public static string DefaultFor(bool gpu) => gpu ? GpuDefault : Default;
+    /// <summary>
+    /// The models an effort level runs, strongest first: EmbeddingGemma 2, then gte-modernbert, then CodeRankEmbed. A GPU
+    /// gets each family's fp32 export. GPU providers such as TensorRT-RTX cannot run the int8 exports' quantized
+    /// operators and leave the whole graph on the CPU, where the int8 export is the smaller download.
+    /// </summary>
+    public static IReadOnlyList<string> ForEffort(Effort effort, bool gpu)
+    {
+        var suffix = gpu ? "-fp32" : "";
+        string[] families = ["embeddinggemma-2", "gte-modernbert", "coderankembed"];
+        var count = effort switch { Effort.Standard => 1, Effort.Extra => 2, _ => 3 };
+        return [.. families.Take(count).Select(f => f + suffix)];
+    }
 
     private const string Vocab = "https://huggingface.co/nomic-ai/CodeRankEmbed/resolve/3c4b60807d71f79b43f3c4363786d9493691f8b1/vocab.txt";
     private const string VocabSha = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3";
 
     /// <summary>
-    /// nomic-ai/CodeRankEmbed (MIT), the default, exported to ONNX by third parties with the tokenizer vocabulary from
-    /// nomic-ai's own repository. Alibaba-NLP/gte-modernbert-base (Apache-2.0) is an alternative whose flags were about
-    /// as often right; the two flag different citations. Its margin is half CodeRankEmbed's, which flags about as
-    /// many. Each int8 export is a quarter of its fp32 download; gte's int8 export loses more against fp32 than
-    /// CodeRankEmbed's does.
+    /// Each family's int8 export under its plain name and its fp32 export as <c>-fp32</c>. nomic-ai/CodeRankEmbed (MIT)
+    /// is exported to ONNX by third parties with the tokenizer vocabulary from nomic-ai's own repository.
+    /// Alibaba-NLP/gte-modernbert-base (Apache-2.0) flags different citations from CodeRankEmbed; its margin is half
+    /// CodeRankEmbed's, which flags about as many. Each int8 export is a quarter of its fp32 download or less.
     /// </summary>
     public static readonly IReadOnlyList<Model> Catalog =
     [
@@ -74,20 +86,14 @@ public static class EmbedModels
             new("model.onnx_data", $"{Gemma}/onnx/model.onnx_data", "9fd452bfc6916e5a92f080f8dada35598ca4512b21c65897d4c5974d5f9630a2", 1_084_170_240),
             new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
         ], MaxTokens: 1024, CiteMargin: 0.015),
-        // fp16 is the plain name: GPU providers run it, where the int8 export's quantized operators keep it on the CPU.
+        // int8 keeps 577 of fp32's 584 cite flags; q4 kept 464 and is not offered. Builds of main before 0.12 ran the fp16
+        // export under this name and revision, hence the Export.
         new("embeddinggemma-2", "daa72c51243991dfcaf9f9137d2c573d8f7790c0", "Apache-2.0",
-        [
-            new("model.onnx", $"{Gemma}/onnx/model_fp16.onnx", "a49e227d7e0e5f4ee606d79879d084264366367bc6318f344ab179e35d4fd6a4", 425_780),
-            new("model_fp16.onnx_data", $"{Gemma}/onnx/model_fp16.onnx_data", "b9dbe09415d77c8686ba6e216a244086f4ada1608238c13f2bfaa587ba627207", 542_085_120),
-            new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
-        ], MaxTokens: 1024, CiteMargin: 0.015),
-        // int8 keeps 577 of fp32's 584 cite flags; q4 kept 464 and is not offered.
-        new("embeddinggemma-2-int8", "daa72c51243991dfcaf9f9137d2c573d8f7790c0", "Apache-2.0",
         [
             new("model.onnx", $"{Gemma}/onnx/model_quantized.onnx", "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953", 495_165),
             new("model_quantized.onnx_data", $"{Gemma}/onnx/model_quantized.onnx_data", "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b", 313_724_928),
             new("tokenizer.json", $"{Gemma}/tokenizer.json", GemmaTokenizerSha, 32_170_510),
-        ], MaxTokens: 1024, CiteMargin: 0.015),
+        ], MaxTokens: 1024, CiteMargin: 0.015, Export: "int8"),
     ];
 
     /// <summary>The text model of google/embeddinggemma-2 (Apache-2.0), exported to ONNX by onnx-community. Its vision and
@@ -108,8 +114,7 @@ public static class EmbedModels
 
     /// <summary>
     /// The prefixes for a model, by name. CodeRankEmbed embeds code as the document and a description as the query.
-    /// Nomic's text embedders take a prefix on both sides; the code asks which decision it carries out. Other models
-    /// take none.
+    /// EmbeddingGemma takes its code retrieval prompts. Other models take none.
     /// </summary>
     public static Prefixes PrefixesFor(string model)
     {
@@ -117,8 +122,6 @@ public static class EmbedModels
             return new("Represent this query for searching relevant code: ", "");
         if (model.Contains("embeddinggemma", StringComparison.OrdinalIgnoreCase))
             return new("task: code retrieval | query: ", "title: none | text: ");
-        if (model.Contains("nomic", StringComparison.OrdinalIgnoreCase))
-            return new("search_document: ", "search_query: ");
         return new("", "");
     }
 }
