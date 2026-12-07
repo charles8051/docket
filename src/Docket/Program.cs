@@ -62,8 +62,8 @@ const string Usage = """
       --embed-endpoint       audit: the local embeddings API (default: http://localhost:1234/v1)
       --embed-limit          audit: refuse a hosted embedding run estimated above this many tokens (default: 1000000;
                              `all` for no cap); checked before anything is sent
-      --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.025 for
-                             gte-modernbert under onnx, 0.05 otherwise); one model only
+      --cite-margin          audit: flag a citation when another decision beats it by more than this (default: 0.015 for
+                             embeddinggemma-2 and 0.025 for gte-modernbert under onnx, 0.05 otherwise); one model only
       --drift-only           audit: print only the pairs the model did not call agreeing
       --review               audit: record the finding this run reported at <path:line> as reviewed, so later runs do not
                              report it while its code and decisions are unchanged (repeatable; `all` for every finding).

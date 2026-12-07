@@ -202,6 +202,8 @@ leaves the machine. The first run needs `--download-model` to fetch the 139 MB m
 Windows with NVIDIA's TensorRT-RTX provider installed through Windows ML, it runs on the GPU with the 548 MB fp32
 model instead. `--install-gpu` has Windows ML install that provider, machine-wide, on a machine that supports it.
 `--embed-model gte-modernbert` runs Alibaba-NLP's gte-modernbert-base, which flags different citations.
+`--embed-model embeddinggemma-2` runs the text model of Google's EmbeddingGemma 2, a 542 MB fp16 export that
+TensorRT-RTX runs on the GPU.
 `--embed-model coderankembed,gte-modernbert` runs both and lists first the citations both flag, with each model's
 margin. A citation several models flag is far more often wrong than one only a single model flags. `--min-agree 2`
 lists only those, and with `--hosted` asks the model about only those.

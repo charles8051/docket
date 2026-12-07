@@ -257,7 +257,7 @@ doc, of nothing, or of a superseded decision is not audited.
   cited docs and the 3 lines before and 30 after each citation, with the citation markers removed. For each citation,
   the cited decision is ranked against the other live decisions in its doc by cosine similarity. A decision cited
   inside the same snippet is not ranked against it. A citation is flagged when another decision beats the cited one
-  by more than `--cite-margin`. Each catalogued model has its own default: 0.025 for `gte-modernbert`, 0.05 for
+  by more than `--cite-margin`. Each catalogued model has its own default: 0.015 for `embeddinggemma-2`, 0.025 for `gte-modernbert`, 0.05 for
   `coderankembed` and for models behind an embeddings API. Without `--hosted`, every flagged citation is reported, closest
   sibling first by margin, as `CLOSER (+margin) cited -> sibling "title"`. With `--hosted`, the model is shown the
   code and both decisions and asked which one the code carries out: cited, other, both or neither. Only an answer of
@@ -295,8 +295,15 @@ One model reports exactly what it did before: the same citations, in the same or
 - **`onnx`** runs a catalogued model inside docket with ONNX Runtime. The default is `coderankembed`,
   nomic-ai's CodeRankEmbed (MIT): an int8 export of 139 MB, or `coderankembed-fp32` at 548 MB. `gte-modernbert`,
   Alibaba-NLP's gte-modernbert-base (Apache-2.0), is also catalogued: an int8 export of 150 MB, or
-  `gte-modernbert-fp32` at 596 MB. A model ships a BERT `vocab.txt` or a byte-level BPE `tokenizer.json` of the GPT-2
-  kind; docket reads both and refuses a `tokenizer.json` of any other shape. Each
+  `gte-modernbert-fp32` at 596 MB. `embeddinggemma-2` is the text model of Google's EmbeddingGemma 2 (Apache-2.0),
+  exported by onnx-community: fp16 at 542 MB, `embeddinggemma-2-int8` at 314 MB, or `embeddinggemma-2-fp32` at
+  1.08 GB. Its vision and audio encoders are separate files that docket does not fetch. The int8 export runs on the
+  CPU only, so the plain name is fp16. A model ships a BERT `vocab.txt`, or a `tokenizer.json` holding byte-level BPE
+  of the GPT-2 kind or BPE converted from SentencePiece, as Gemma's is; docket reads these and refuses a
+  `tokenizer.json` of any other shape. A graph whose `com.microsoft.RotaryEmbedding` nodes leave out `num_heads` and
+  pass a position offset of zero, as Gemma's export does, is rewritten before it opens: each node gets its head count
+  and explicit positions, which TensorRT-RTX needs to import it, and the vectors do not change. The rewritten graph
+  is written beside the export as `model.rotary.onnx`. Each
   catalog entry pins a repository revision and the SHA-256 of every file. The model lives in the per-user cache
   (`%LOCALAPPDATA%\docket\models` on Windows, `$XDG_CACHE_HOME/docket/models` or `~/.cache/docket/models`
   elsewhere; `DOCKET_MODEL_CACHE` overrides both). Every run hashes the cached files before loading them. A file
@@ -318,7 +325,8 @@ One model reports exactly what it did before: the same citations, in the same or
   `http://localhost:1234/v1`, a loopback address only).
 - **`openrouter`** embeds through OpenRouter (default `mistralai/codestral-embed-2505`).
 
-Each model gets the input prefixes it was trained with. gte-modernbert takes none. CodeRankEmbed takes its query prefix on the decision and none
+Each model gets the input prefixes it was trained with. gte-modernbert takes none. EmbeddingGemma 2 takes
+`task: code retrieval | query: ` on the decision and `title: none | text: ` on the code. CodeRankEmbed takes its query prefix on the decision and none
 on the code. Nomic's text embedders take `search_document:` on the decision and `search_query:` on the code.
 
 By default nothing leaves the machine: `cite` embeds in-process and no model is asked. Hosted submission is opt-in

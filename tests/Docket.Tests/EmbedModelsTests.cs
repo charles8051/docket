@@ -44,6 +44,17 @@ public sealed class EmbedModelsTests
             new EmbedModels.Prefixes("task: code retrieval | query: ", "title: none | text: "));
 
     [Fact]
+    public void Each_EmbeddingGemma_export_takes_its_code_retrieval_prompts_and_margin()
+    {
+        foreach (var name in new[] { "embeddinggemma-2", "embeddinggemma-2-int8", "embeddinggemma-2-fp32" })
+        {
+            EmbedModels.Find(name).Should().NotBeNull();
+            EmbedModels.PrefixesFor(name).Decision.Should().Be("task: code retrieval | query: ");
+            EmbedModels.CiteMarginFor(name).Should().Be(0.015);
+        }
+    }
+
+    [Fact]
     public void An_unknown_model_is_not_found() =>
         EmbedModels.Find("no-such-model").Should().BeNull();
 
@@ -52,8 +63,11 @@ public sealed class EmbedModelsTests
     {
         foreach (var model in EmbedModels.Catalog)
         {
-            model.Files.Select(f => f.Name).Should().Contain("model.onnx").And.HaveCount(2)
+            var names = model.Files.Select(f => f.Name).ToList();
+            names.Should().Contain("model.onnx").And.OnlyHaveUniqueItems()
                 .And.ContainSingle(n => n == "vocab.txt" || n == "tokenizer.json");
+            // Any other file is the graph's external weights, under the name the graph refers to.
+            names.Except(["model.onnx", "vocab.txt", "tokenizer.json"]).Should().OnlyContain(n => n.EndsWith(".onnx_data"));
             foreach (var file in model.Files)
             {
                 file.Url.Should().StartWith("https://huggingface.co/").And.Contain("/resolve/").And.NotContain("/resolve/main/");
