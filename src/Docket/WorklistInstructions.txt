@@ -13,4 +13,6 @@ How to work this list:
     unsure    the note says what evidence is missing.
   Recording needs a clean tree, apart from the reviewed file. Commit fixes first.
 - The known section is already judged. Do not re-read it. Report it as carried over.
+- A recorded verdict stands while the lines near the citation and the decision's text are unchanged. A change
+  elsewhere, such as in a callee, does not relist the site. Do not report reviewed or known sites as checked again.
 - Report violations first, then defects, then the count that comply.
