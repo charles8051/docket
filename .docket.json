@@ -5,6 +5,10 @@
     {
       "path": "README.md",
       "reason": "The landing page and the NuGet package readme; frontmatter would render above the title."
+    },
+    {
+      "path": "skills/docket-audit/SKILL.md",
+      "reason": "An agent skill; its frontmatter is the skill's name and description, read by the agent host."
     }
   ]
 }

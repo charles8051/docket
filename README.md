@@ -220,6 +220,9 @@ both decisions, fixes the wrong citations and records the rest: with `reviewed` 
 its code or either decision changes. `--review all` marks every current finding as read, and `--prune` drops entries
 that no longer match.
 
+The embedder does not find drift. To check that code still does what its decisions require, have an agent read each
+changed citation against its decision: [skills/docket-audit](skills/docket-audit/SKILL.md) is the skill for that.
+
 A run keeps each embedding in the per-user cache, keyed by a hash of everything that shapes it. A later run embeds
 only the citations whose code, decisions or model changed. Entries unused for 30 days are removed. `--no-cache`
 bypasses the cache, and `DOCKET_AUDIT_CACHE` moves it.
