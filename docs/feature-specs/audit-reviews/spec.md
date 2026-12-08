@@ -116,6 +116,60 @@ the path argument keeps that run to the one file.
 
 The exit code does not change. `audit` stays advisory and exits 0 whatever it finds.
 
+## Worklist
+
+The `cite` and `drift` records cover only what a run reported. Drift is found by reading code against its decision,
+and `docket audit --worklist` tells the reader what is left to read. It runs no model and judges nothing.
+
+### Listing
+
+A site is one citation of a live decision. Its entry has the check kind `site`:
+
+```
+# Retries once; the decision says three times.
+site::src/Sync/Retry.cs::sync-adr/D4 code=b21e7740c3fa decision=5c0d19ae4b72 verdict=violates rev=<commit> by=agent
+```
+
+`code` and `decision` are hashed as for `drift`, over 15 lines before and 40 after. `verdict` is `complies`,
+`violates` or `unsure`. `rev` is the commit the reviewer read. `rev` and `verdict` do not affect matching.
+
+- A site no entry covers is **listed**, as `new`, `code changed`, `decision changed` or both changes.
+- A covered `violates` or `unsure` site is **known**. It is shown with its verdict, note, reviewer and `rev`.
+- A covered `complies` site is counted as reviewed and not shown.
+- An entry that covers no site is **stale**.
+
+Rows are grouped by decision. Paths narrow the list, and `--since <rev>` narrows it to citations whose source file or
+decision doc changed. Matching always covers every site, so narrowing never makes an entry look stale.
+
+### History
+
+A listed site whose file and decision have a stale entry carries that entry's verdict, note, reviewer and `rev`. It
+shows the `git diff` hunks since `rev` inside the code window when the code changed, and inside the decision's section
+when the decision changed. When `rev` is not in the repository, the row says so and shows the whole window and
+section. It also shows the whole of either when git has no hunk for it, as after a rename. A site with no entry shows
+hunks since `--since`, when given.
+
+### Output
+
+The output opens with how to work the list, from `src/Docket/WorklistInstructions.txt`, built into docket. Each row
+prints its own `--review` command. A summary counts listed, known, reviewed and stale. `--format json` writes JSON
+lines: `{"instructions": ...}`, one object per listed site, one per known site with `"known": true`, then
+`{"summary": ...}`. The exit code is 0.
+
+### Recording
+
+`--worklist --review <path:line> --verdict <v>` records a site entry for each decision cited on that line. The verdict
+defaults to `complies`. `<path:line>@<decision>` records one of several. `--review all` records the listed sites only,
+so it never overwrites a known violation. Recording again replaces the site's entry and its note.
+
+Recording is refused when the tree has uncommitted changes other than the reviewed file, so `rev` names what was read.
+A run with `--review` prints no list.
+
+Entries are written sorted by check kind, path, then decision. Branches that review different, non-adjacent sites
+merge without a conflict. On a conflict, keep both entries. A leftover one is stale and harmless.
+
+A change outside the window, such as in a callee, does not relist a site.
+
 ## Limits
 
 - An edit anywhere in the hashed window expires the review, including an edit that does not touch the cited

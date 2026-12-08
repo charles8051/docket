@@ -257,7 +257,9 @@ when another decision beats the cited one by more than the model's cite margin: 
 gte-modernbert and 0.05 for CodeRankEmbed. `--cite-margin` overrides it when one model runs, and exits 2 when several
 do. Each flagged citation is reported, closest sibling first by margin, as `CLOSER (+margin) cited -> sibling "title"`.
 The embedder judges topic, not agreement, so it cannot find drift, and drifted code still ranks its own decision first.
-Whoever runs the audit, usually an agent, reads each finding's code and both decisions and judges it.
+Whoever runs the audit, usually an agent, reads each finding's code and both decisions and judges it. To find drift,
+`audit --worklist` runs no model and lists the citations still to be read:
+[reviewed audit findings](feature-specs/audit-reviews/spec.md#worklist).
 
 `--effort` picks the models. Each level adds a model that flags different citations:
 

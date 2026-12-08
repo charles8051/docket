@@ -220,6 +220,12 @@ both decisions, fixes the wrong citations and records the rest: with `reviewed` 
 its code or either decision changes. `--review all` marks every current finding as read, and `--prune` drops entries
 that no longer match.
 
+The ranking cannot tell whether code still does what its decision says. `docket audit --worklist` runs no model. It
+lists every citation of a live decision that nobody has read since its code or decision last changed, with
+instructions for whoever reads them. Each row prints its own `--review` command, which records `--verdict complies`,
+`violates` or `unsure` in the reviewed file, from a clean tree. A citation that changed after a review shows the
+earlier verdict and the diff since. `--since <rev>` and paths narrow the list, and `--format json` emits JSON lines.
+
 A run keeps each embedding in the per-user cache, keyed by a hash of everything that shapes it. A later run embeds
 only the citations whose code, decisions or model changed. Entries unused for 30 days are removed. `--no-cache`
 bypasses the cache, and `DOCKET_AUDIT_CACHE` moves it.

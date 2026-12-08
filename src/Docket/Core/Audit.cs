@@ -13,7 +13,7 @@ public static partial class Audit
 {
     /// <param name="DecisionText">The decision's heading and body, as written in its doc.</param>
     /// <param name="Code">The lines around the citation, numbered, with the cited line marked.</param>
-    public sealed record Pair(Citation Citation, DecisionNode Decision, string DocPath, string DecisionText, string Code);
+    public sealed record Pair(Citation Citation, DecisionNode Decision, string DocPath, string DecisionText, string Code, int HeadingLine = 0);
 
     public enum Agreement { Agrees, Drifted, Unsure }
 
@@ -60,7 +60,7 @@ public static partial class Audit
                 sources[c.Path] = code;
             }
 
-            pairs.Add(new Pair(c, decision, doc.Path, DecisionText(p.Lines, heading.Line), CodeWindow(code, c.Line)));
+            pairs.Add(new Pair(c, decision, doc.Path, DecisionText(p.Lines, heading.Line), CodeWindow(code, c.Line), heading.Line));
         }
 
         return pairs;

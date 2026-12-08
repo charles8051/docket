@@ -28,6 +28,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Docket.Tests" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <EmbeddedResource Include="WorklistInstructions.txt" LogicalName="WorklistInstructions.txt" />
   </ItemGroup>
 
   <ItemGroup>

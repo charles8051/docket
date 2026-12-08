@@ -14,6 +14,9 @@ const string Usage = """
     docket audit    [--repo <dir>] [--effort standard|extra|max] [--min-agree <n>] [--cite-margin <x>] [--since <rev>]
                     [--download-model] [--install-gpu] [--review <path:line>|all]... [--note <why>] [--by <name>]
                     [--prune] [--no-cache] [<path>...]
+    docket audit    --worklist [--repo <dir>] [--since <rev>] [--format text|json] [--prune]
+                    [--review <path:line>|all]... [--verdict complies|violates|unsure] [--note <why>] [--by <name>]
+                    [<path>...]
 
       check     report broken references and invalid frontmatter. Fail only on errors that are not already known:
                 with --since, the errors at that revision; otherwise, the baseline's.
@@ -27,7 +30,9 @@ const string Usage = """
                 to another decision in the same doc. Advisory: exits 0 whatever it finds. For each finding, read the
                 code and both decisions: fix a citation that names the wrong decision, and record a right one with
                   docket audit <file> --review <path:line> --by <name> --note "<why>"
-                Do not edit the reviewed file by hand; its entries hold hashes only docket computes
+                Do not edit the reviewed file by hand; its entries hold hashes only docket computes.
+                With --worklist, run no model: list every citation of a live decision that has no review of its current
+                code and decision text, with instructions for whoever reads them
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -53,6 +58,11 @@ const string Usage = """
                              report it while its code and decisions are unchanged (repeatable; `all` for every finding).
                              Needs `reviewed` in .docket.json
       --note                 audit: the reason, written above each entry --review adds
+      --worklist             audit: list the citations to read instead of ranking them; --review then records what the
+                             reader found at <path:line>, from a clean tree
+      --verdict              audit --worklist: what --review records (default: complies). `violates` and `unsure` are
+                             listed as known until the code or decision changes
+      --format               audit --worklist: `text` (default) or `json`, one object per line
       --by                   audit: who reviewed it, written into each entry (default: human)
       --prune                audit: remove reviewed entries that no longer match a finding
       --no-cache             audit: neither reuse nor keep embeddings. By default each is kept in the
@@ -100,8 +110,16 @@ var effort = EmbedModels.Effort.Standard;
 double? citeMargin = null;
 var minAgree = 1;
 var deprecated = new List<string>();
+var worklist = false;
+string? verdictArg = null;
+string? format = null;
+var modelOptions = new List<string>();
 for (var i = 1; i < args.Length; i++)
 {
+    if (args[i] is "--effort" or "--min-agree" or "--cite-margin" or "--download-model" or "--install-gpu" or "--no-cache"
+        or "--hosted" or "--model" or "--limit" or "--check" or "--drift-only")
+        modelOptions.Add(args[i]);
+
     switch (args[i])
     {
         case "--repo" when i + 1 < args.Length:
@@ -178,6 +196,15 @@ for (var i = 1; i < args.Length; i++)
         case "--by" when verb == "audit" && i + 1 < args.Length && args[i + 1].Trim().Length > 0:
             by = args[++i].Trim();
             break;
+        case "--worklist" when verb == "audit":
+            worklist = true;
+            break;
+        case "--verdict" when verb == "audit" && i + 1 < args.Length && Reviews.Verdicts.Contains(args[i + 1]):
+            verdictArg = args[++i];
+            break;
+        case "--format" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "text" or "json":
+            format = args[++i];
+            break;
         case "--no-cache" when verb == "audit":
             noCache = true;
             break;
@@ -246,6 +273,18 @@ try
     {
         case "audit":
         {
+            if (worklist && modelOptions.Count > 0)
+            {
+                Console.Error.WriteLine($"docket audit: --worklist runs no model; drop {string.Join(", ", modelOptions.Distinct())}");
+                return 2;
+            }
+
+            if (!worklist && (verdictArg ?? format) is not null)
+            {
+                Console.Error.WriteLine("docket audit: --verdict and --format need --worklist");
+                return 2;
+            }
+
             if (deprecated.Count > 0)
                 Console.Error.WriteLine($"docket audit: {string.Join(", ", deprecated.Distinct())} {(deprecated.Distinct().Count() == 1 ? "is" : "are")} deprecated and will be removed");
             var settings = new AuditCommand.Settings(
@@ -257,6 +296,14 @@ try
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;
+            if (worklist)
+            {
+                var asked = new WorklistCommand.Settings(
+                    repo, args.Contains("--repo"), since, whyPaths.Count > 0 || since is not null, format == "json",
+                    settings.ReviewedFile, config.Reviewed, review, verdictArg ?? "complies", note, by, prune);
+                return WorklistCommand.Run(asked, graph, selected, options, Read);
+            }
+
             return await AuditCommand.RunAsync(settings, graph, selected, options, Read);
         }
 
