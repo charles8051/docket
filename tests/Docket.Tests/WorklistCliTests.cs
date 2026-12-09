@@ -4,7 +4,7 @@ using FluentAssertions;
 
 namespace Docket.Tests;
 
-/// <summary><c>docket audit --worklist</c> end to end, against a throwaway repository. No model is involved.</summary>
+/// <summary><c>docket audit</c> end to end, against a throwaway repository. No model is involved.</summary>
 public sealed class WorklistCliTests : IDisposable
 {
     private readonly string _repo = Path.Combine(Path.GetTempPath(), "docket-worklist-" + Guid.NewGuid().ToString("N"));
@@ -39,26 +39,26 @@ public sealed class WorklistCliTests : IDisposable
     [Fact]
     public void Everything_is_listed_until_it_is_reviewed()
     {
-        var first = Docket("audit", "--worklist");
+        var first = Docket("audit");
         first.Exit.Should().Be(0, first.Err);
         first.Out.Should().StartWith("How to work this list:")
             .And.Contain("src/Pay.cs:1  new")
-            .And.Contain("docket audit --worklist --review src/Wait.cs:1 --verdict complies")
+            .And.Contain("docket audit --review src/Wait.cs:1 --verdict complies")
             .And.Contain("worklist: 2 listed, 0 known, 0 reviewed, 0 stale");
 
-        Docket("audit", "--worklist", "--review", "all", "--by", "agent").Exit.Should().Be(0);
+        Docket("audit", "--review", "all", "--by", "agent").Exit.Should().Be(0);
 
-        Docket("audit", "--worklist").Out.Should().Contain("worklist: 0 listed, 0 known, 2 reviewed, 0 stale");
+        Docket("audit").Out.Should().Contain("worklist: 0 listed, 0 known, 2 reviewed, 0 stale");
     }
 
     [Fact]
     public void A_changed_line_relists_only_its_citation_with_the_history()
     {
-        Docket("audit", "--worklist", "--review", "all", "--by", "agent", "--note", "Counts match.").Exit.Should().Be(0);
+        Docket("audit", "--review", "all", "--by", "agent", "--note", "Counts match.").Exit.Should().Be(0);
         Commit();
         Write("src/Pay.cs", Pay.Replace("retry(3)", "retry(5)"));
 
-        var run = Docket("audit", "--worklist");
+        var run = Docket("audit");
 
         run.Out.Should().Contain("src/Pay.cs:1  code changed")
             .And.Contain("previous: complies by agent at ")
@@ -72,10 +72,10 @@ public sealed class WorklistCliTests : IDisposable
     [Fact]
     public void A_changed_decision_relists_its_citations_with_its_diff()
     {
-        Docket("audit", "--worklist", "--review", "all").Exit.Should().Be(0);
+        Docket("audit", "--review", "all").Exit.Should().Be(0);
         Write("docs/pay.md", Adr.Replace("three times", "five times"));
 
-        var run = Docket("audit", "--worklist");
+        var run = Docket("audit");
 
         run.Out.Should().Contain("src/Pay.cs:1  decision changed")
             .And.Contain("+Retry five times.")
@@ -85,17 +85,17 @@ public sealed class WorklistCliTests : IDisposable
     [Fact]
     public void A_violation_is_known_until_its_code_changes()
     {
-        Docket("audit", "--worklist", "--review", "src/Pay.cs:1", "--verdict", "violates", "--by", "agent", "--note", "Retries once.")
+        Docket("audit", "--review", "src/Pay.cs:1", "--verdict", "violates", "--by", "agent", "--note", "Retries once.")
             .Exit.Should().Be(0);
 
-        var run = Docket("audit", "--worklist");
+        var run = Docket("audit");
         run.Out.Should().Contain("known (already judged)")
             .And.Contain("pay-adr/D1  src/Pay.cs:1  violates by agent at ")
             .And.Contain("Retries once.")
             .And.Contain("worklist: 1 listed, 1 known, 0 reviewed, 0 stale");
 
         Write("src/Pay.cs", Pay.Replace("retry(3)", "retry(4)"));
-        Docket("audit", "--worklist").Out.Should().Contain("src/Pay.cs:1  code changed").And.Contain("worklist: 2 listed, 0 known");
+        Docket("audit").Out.Should().Contain("src/Pay.cs:1  code changed").And.Contain("worklist: 2 listed, 0 known");
     }
 
     [Fact]
@@ -103,26 +103,26 @@ public sealed class WorklistCliTests : IDisposable
     {
         Write("src/Pay.cs", Pay + "more();\n");
 
-        var run = Docket("audit", "--worklist", "--review", "all");
+        var run = Docket("audit", "--review", "all");
 
         run.Exit.Should().Be(2);
         run.Err.Should().Contain("uncommitted changes");
         File.Exists(Path.Combine(_repo, ".docket-reviewed.txt")).Should().BeFalse();
 
         Commit();
-        Docket("audit", "--worklist", "--review", "src/Pay.cs:1").Exit.Should().Be(0);
-        Docket("audit", "--worklist", "--review", "src/Wait.cs:1").Exit.Should().Be(0);
+        Docket("audit", "--review", "src/Pay.cs:1").Exit.Should().Be(0);
+        Docket("audit", "--review", "src/Wait.cs:1").Exit.Should().Be(0);
     }
 
     [Fact]
     public void An_unreachable_rev_shows_the_whole_window_and_section()
     {
-        Docket("audit", "--worklist", "--review", "all", "--note", "Fine.").Exit.Should().Be(0);
+        Docket("audit", "--review", "all", "--note", "Fine.").Exit.Should().Be(0);
         var file = Path.Combine(_repo, ".docket-reviewed.txt");
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(file), "rev=[0-9a-f]+", "rev=" + new string('1', 40)));
         Write("src/Pay.cs", Pay.Replace("retry(3)", "retry(5)"));
 
-        var run = Docket("audit", "--worklist");
+        var run = Docket("audit");
 
         run.Out.Should().Contain("(rev is unreachable)")
             .And.Contain("Fine.")
@@ -137,7 +137,7 @@ public sealed class WorklistCliTests : IDisposable
         Write("src/Pay.cs", Pay.Replace("retry(3)", "retry(5)"));
         Commit();
 
-        var run = Docket("audit", "--worklist", "--since", "HEAD~1");
+        var run = Docket("audit", "--since", "HEAD~1");
 
         run.Exit.Should().Be(0, run.Err);
         run.Out.Should().Contain("code diff since HEAD~1").And.Contain("+retry(5);").And.Contain("worklist: 1 listed");
@@ -146,7 +146,7 @@ public sealed class WorklistCliTests : IDisposable
     [Fact]
     public void Json_opens_with_the_instructions_and_gives_each_row_its_command()
     {
-        var run = Docket("audit", "--worklist", "--format", "json");
+        var run = Docket("audit", "--format", "json");
 
         var lines = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonDocument.Parse(l).RootElement).ToList();
         lines.Should().HaveCount(4);
@@ -162,7 +162,7 @@ public sealed class WorklistCliTests : IDisposable
         // Three sites, so the two the branches review are not adjacent.
         Write("src/Retry.cs", Pay);
         Commit();
-        Docket("audit", "--worklist", "--review", "all").Exit.Should().Be(0);
+        Docket("audit", "--review", "all").Exit.Should().Be(0);
         Commit();
         Git("branch", "other");
 
@@ -171,20 +171,29 @@ public sealed class WorklistCliTests : IDisposable
         Review("src/Wait.cs:1");
         Git("merge", "-q", "--no-edit", "main");
 
-        Docket("audit", "--worklist").Out.Should().Contain("2 known, 1 reviewed, 0 stale");
+        Docket("audit").Out.Should().Contain("2 known, 1 reviewed, 0 stale");
 
         void Review(string target)
         {
-            Docket("audit", "--worklist", "--review", target, "--verdict", "unsure").Exit.Should().Be(0);
+            Docket("audit", "--review", target, "--verdict", "unsure").Exit.Should().Be(0);
             Commit();
         }
     }
 
-    [Theory]
-    [InlineData("--worklist", "--effort", "max")]
-    [InlineData("--verdict", "unsure")]
-    [InlineData("--format", "json")]
-    public void Options_of_the_other_mode_exit_2(params string[] args) => Docket(["audit", .. args]).Exit.Should().Be(2);
+    [Fact]
+    public void Entries_from_the_removed_checks_are_skipped_and_dropped_on_prune()
+    {
+        const string old = "# A cite review.\ncite::src/Pay.cs::pay-adr/D1::pay-adr/D2 code=000000000001 decision=000000000002 other=000000000003 by=x\n";
+        Write(".docket-reviewed.txt", old);
+
+        var run = Docket("audit");
+        run.Exit.Should().Be(0, run.Err);
+        run.Err.Should().Contain("1 line(s) from the removed cite and drift checks");
+        run.Out.Should().Contain("worklist: 2 listed, 0 known, 0 reviewed, 0 stale");
+
+        Docket("audit", "--prune").Exit.Should().Be(0);
+        File.ReadAllText(Path.Combine(_repo, ".docket-reviewed.txt")).Should().NotContain("cite::").And.NotContain("A cite review.");
+    }
 
     private (int Exit, string Out, string Err) Docket(params string[] args)
     {

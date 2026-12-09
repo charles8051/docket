@@ -245,147 +245,11 @@ Paths and ids are code spans and titles are escaped, since a pull-request commen
 report starts with the line `<!-- docket:delta -->`. With nothing to report, stdout is empty. The exit code is 0, or 2
 when `--since` is missing or names no commit. The report judges nothing: errors are `check`'s job.
 
-## Prose drift audit
+## Audit
 
-`docket audit` is experimental. It finds citations that name the wrong decision. A citation of a whole doc, of
-nothing, or of a superseded decision is not audited.
-
-Embedding models embed every live decision in the cited docs and the 3 lines before and 30 after each citation, with
-the citation markers removed. For each citation, the cited decision is ranked against the other live decisions in its
-doc by cosine similarity. A decision cited inside the same snippet is not ranked against it. A citation is flagged
-when another decision beats the cited one by more than the model's cite margin: 0.015 for EmbeddingGemma 2, 0.025 for
-gte-modernbert and 0.05 for CodeRankEmbed. `--cite-margin` overrides it when one model runs, and exits 2 when several
-do. Each flagged citation is reported, closest sibling first by margin, as `CLOSER (+margin) cited -> sibling "title"`.
-The embedder judges topic, not agreement, so it cannot find drift, and drifted code still ranks its own decision first.
-Whoever runs the audit, usually an agent, reads each finding's code and both decisions and judges it. To find drift,
-`audit --worklist` runs no model and lists the citations still to be read:
-[reviewed audit findings](feature-specs/audit-reviews/spec.md#worklist).
-
-`--effort` picks the models. Each level adds a model that flags different citations:
-
-| Effort | Models |
-|---|---|
-| `standard` (default) | EmbeddingGemma 2 |
-| `extra` | EmbeddingGemma 2, gte-modernbert |
-| `max` | EmbeddingGemma 2, gte-modernbert, CodeRankEmbed |
-
-Each model embeds every decision and citation in turn, with its own prefixes, and flags citations at its own margin.
-A citation's votes are the number of models that flag it. Models that rank alike still flag mostly different
-citations, and a citation several flag is far more often wrong, or worth citing as both, than one only a single model
-flags. With several models:
-
-- Every model is checked before any embeds. A model that is missing or fails its hashes stops the run before the first
-  one embeds.
-- `--min-agree <n>` reports only the citations at least `n` models flag (default 1). It exits 2 when `n` is more than
-  the models the effort level runs.
-- Citations come most votes first. Among equal votes, the greater mean strength comes first, where a flag's strength
-  is its margin divided by its model's cite margin. Then the lead's greater margin. Ties keep the order the citations
-  were found in.
-- The lead is the first model, in the order of the table, that flags the citation. Its closer sibling is the one
-  reported and recorded by `--review`.
-- Each citation is reported as `CLOSER votes of models (model +margin, ...) cited -> sibling "title"`, with a line
-  for each flagging model whose closer sibling differs from the lead's. The summary line adds how many citations each
-  number of models flags.
-
-The models run inside docket with ONNX Runtime. Each family has an int8 export under its plain name and an fp32 export
-under `-fp32`:
-
-| Model | Source | int8 | fp32 |
-|---|---|---|---|
-| `embeddinggemma-2` | Google's EmbeddingGemma 2 text model (Apache-2.0), exported by onnx-community | 314 MB | 1.08 GB |
-| `gte-modernbert` | Alibaba-NLP's gte-modernbert-base (Apache-2.0) | 150 MB | 596 MB |
-| `coderankembed` | nomic-ai's CodeRankEmbed (MIT) | 139 MB | 548 MB |
-
-A run uses the int8 exports, or the fp32 exports when a GPU provider is registered, because TensorRT-RTX cannot run
-the int8 exports' quantized operators. Gemma's vision and audio encoders are separate files that docket does not
-fetch. A model ships a BERT `vocab.txt`, or a `tokenizer.json` holding byte-level BPE of the GPT-2 kind or BPE
-converted from SentencePiece, as Gemma's is; docket reads these and refuses a `tokenizer.json` of any other shape. A
-graph whose `com.microsoft.RotaryEmbedding` nodes leave out `num_heads` and pass a position offset of zero, as Gemma's
-export does, is rewritten before it opens: each node gets its head count and explicit positions, which TensorRT-RTX
-needs to import it, and the vectors do not change. The rewritten graph is written beside the export as
-`model.rotary.onnx`.
-
-Each catalog entry pins a repository revision and the SHA-256 of every file. The models live in the per-user cache
-(`%LOCALAPPDATA%\docket\models` on Windows, `$XDG_CACHE_HOME/docket/models` or `~/.cache/docket/models` elsewhere;
-`DOCKET_MODEL_CACHE` overrides both). Every run hashes the cached files before loading them. A file that is missing or
-does not match is fetched only with `--download-model`; without it the run exits 2 and names the size and source. A
-downloaded file whose hash differs is deleted and the run exits 2.
-
-The session asks ONNX Runtime to prefer a GPU, and ONNX Runtime picks among the execution providers the shipped
-package carries. On Windows, docket also registers the GPU providers Windows ML has installed on the machine: NVIDIA's
-TensorRT-RTX, found by its package family. `--install-gpu` asks Windows ML to install every GPU provider it certifies
-for the machine, through `docket-winml`, a helper that ships beside docket in the tool package. Windows installs a
-missing one machine-wide; NVIDIA's takes about 270 MB. docket cannot reference Windows ML itself, because a dotnet tool
-cannot target the Windows-only framework it needs. The single-file release builds do not carry the helper. The output
-names the providers ONNX Runtime could choose from, since it does not report its pick. A session that cannot open under
-that policy opens on the CPU, and the output says so.
-
-Each model gets the input prefixes it was trained with. gte-modernbert takes none. EmbeddingGemma 2 takes
-`task: code retrieval | query: ` on the decision and `title: none | text: ` on the code. CodeRankEmbed takes its query
-prefix on the decision and none on the code.
-
-Nothing leaves the machine. Paths narrow the audit to those files, and `--since <rev>` to citations whose source file
-or decision doc changed. The exit code is 0 whatever it finds, or 2 when `citations` is not set, a model is missing or
-fails its hash, or the embedder fails. See [[prose-drift-audit]] for the design.
-
-### The hosted judge (deprecated)
-
-`--hosted openrouter` asks a hosted model about the flagged citations and runs a second check, `drift`. It is
-deprecated and will be removed, along with `--model`, `--limit`, `--check` and `--drift-only`; a run that passes any of
-them says so on stderr.
-
-- **`cite`** shows the model the code and both decisions and asks which one the code carries out: cited, other, both
-  or neither. Only an answer of `other` is reported, as `CITE` with the cited decision and the one that backs the
-  statement. With several models, only the citations `--min-agree` keeps are put to the model.
-- **`drift`** pairs each citation with the decision's text (its heading to the next heading at the same or a higher
-  level, or the next decision heading) and the 15 lines before and 40 after the citing line. The model answers
-  agrees, drifted or unsure, with a confidence and a sentence of explanation.
-
-`--check drift` and `--check cite` choose the checks; with `--hosted` both run by default. `drift` exits 2 without
-`--hosted`. The key comes from `OPENROUTER_API_KEY`, and requests ask for providers that do not train on submissions.
-Model requests share one cap, spent on `cite` first: by default 25, and the output reports how many were skipped.
-`--limit <n>` changes the cap and `--limit all` removes it. The output ends with the requests sent, the tokens used
-and the cost OpenRouter reported.
-
-A finding someone has read and kept can be recorded as reviewed, so later runs do not report it. `reviewed` in
-`.docket.json` names the file. `--review <path:line>` (or `all`) records the findings the run reported at that citation,
-with `--note` as the reason and `--by` as the reviewer. Each entry names the finding without a line number and hashes
-the code window and the decision text the check read, so it stops matching when either changes. `--prune` removes
-entries that no longer match. See [[audit-reviews]].
-
-### The audit cache
-
-A run keeps what it computed, so a later run does work only for citations whose inputs changed.
-
-- **Embeddings.** Each vector is stored under a SHA-256 of an embedding version, the embedder (`onnx`), the model's name,
-  its catalogued revision, and the exact text embedded, prefix included. The version changes when docket changes how it turns text into a vector. Each vector is stored with its length and a
-  checksum, so a truncated or altered entry is a miss on every run. A cached vector with a value that is not finite is
-  a miss. So is one of another length than the vectors the embedder produces in
-  this run, or, when every text is cached, than most of the model's cached vectors. A run
-  embeds only the texts the cache lacks, each once. A model whose every text is cached is neither
-  hash-checked nor loaded.
-- **Judge replies.** With the deprecated `--hosted`, for `cite` and `drift`, each reply is stored under a SHA-256 of the check, the hosted model's id, a
-  prompt version, and the system and user prompts. The user prompt holds the code window and the text of each decision
-  it names, with the path and line, so a change to any of them asks again. A cached reply is read as a fresh one would
-  be. It costs nothing and does not count against `--limit`. Only a reply that holds the JSON object asked for, with a
-  known answer and a confidence, is kept, and only such a reply is read back. A failed request or any other reply is
-  asked again next run.
-- **Same findings.** A run with a warm cache reports what a run without one reports, as long as the embedder and judge
-  answer the same input the same way. Under a `--limit` that skips questions, a warm run answers at least the questions a
-  cold run answers.
-- **Where.** `audit-cache` in docket's per-user cache directory, beside `models` (`%LOCALAPPDATA%\docket` on Windows,
-  `$XDG_CACHE_HOME/docket` or `~/.cache/docket` elsewhere). `DOCKET_AUDIT_CACHE` overrides it. Nothing is written to
-  the repository. One file per entry, written to a staging file and renamed into place, so concurrent runs share the
-  cache. Before the first read or write, docket makes the cache root private: owner-only on Unix, whatever
-  the umask, with each directory and file under it created owner-only too; on Windows, an ACL that grants only the
-  current user and inherits nothing, which the entries inherit. This holds for a `DOCKET_AUDIT_CACHE` root as well.
-  A root that cannot be made private turns the cache off for the run, with a warning.
-- **Eviction.** A hit records its use at most once a day. At most once a day, a run deletes the entries unused for 30
-  days. Since every key hashes its inputs, a changed input never reuses an entry; an unused entry only waits to age out.
-- **Bypass.** `--no-cache` neither reads nor writes the cache.
-- **Output.** The run's stderr ends with how many embeddings were reused and computed, and with `--hosted`, how many
-  judge replies were reused and asked. Its stdout does not mention the cache.
-- **Failures.** An entry that cannot be read is a miss. An entry that cannot be written is dropped, with one warning.
+`docket audit` lists the citations someone still has to read against their decision, and records what they found. It
+judges nothing. A citation of a whole doc, of nothing, or of a superseded decision is not audited. See
+[[audit-reviews]].
 
 ## Stability
 
@@ -410,7 +274,7 @@ Consumers pin a release, so an upgrade should not turn a green repository red:
 | `typeRules` | `{ "path", "type" }` entries, tried in order before the default type convention. Each type must be one the repo has |
 | `types` | The repo's document types, as `{ "name": { "decisions": true } }`. Declaring them replaces the default list. `decisions` defaults to `false` |
 | `citations` | Paths whose source files are read for citations of decisions (see Citations in code). Without it, none are |
-| `reviewed` | The file of reviewed audit findings, relative to the repository root (see Prose drift audit) |
+| `reviewed` | The file of reviewed citations, relative to the repository root (see Audit) |
 
 A `path` ending in `/` is a folder prefix. Anything else is an exact path.
 

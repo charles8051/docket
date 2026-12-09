@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Docket.Core;
 
 /// <summary>
-/// The citations someone still has to read against their decision, backed by the <c>site</c> entries of the reviewed
+/// The citations someone still has to read against their decision, backed by the entries of the reviewed
 /// file. It judges nothing: an entry covers a citation while the code window and decision text it hashed are unchanged.
 /// Pure: the shell reads files, asks git and writes.
 /// </summary>
@@ -60,8 +60,8 @@ public static partial class Worklist
                 var path = p.Citation.Path;
                 if (!sources.TryGetValue(path, out var lines))
                     sources[path] = lines = Lines(read(path));
-                var finding = new Reviews.Finding("site", path, p.Decision.Id, null,
-                    Reviews.CodeHash(lines, p.Citation.Line, Audit.Before, Audit.After), Reviews.TextHash(p.DecisionText), null);
+                var finding = new Reviews.Finding(path, p.Decision.Id,
+                    Reviews.CodeHash(lines, p.Citation.Line, Audit.Before, Audit.After), Reviews.TextHash(p.DecisionText));
                 return new Site(p, finding);
             })
             .OrderBy(s => s.Decision, StringComparer.Ordinal)
@@ -71,13 +71,12 @@ public static partial class Worklist
     }
 
     /// <summary>
-    /// Matches sites with <c>site</c> entries as multisets, then gives each uncovered site the leftover entry of its
+    /// Matches sites with entries as multisets, then gives each uncovered site the leftover entry of its
     /// file and decision that shares the most hashes with it.
     /// </summary>
     public static Plan Build(IReadOnlyList<Site> sites, IEnumerable<Reviews.Entry> entries)
     {
-        var byKey = entries.Where(e => e.Finding.Check == "site")
-            .GroupBy(e => e.Finding.Key, StringComparer.Ordinal)
+        var byKey = entries.GroupBy(e => e.Finding.Key, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => new Queue<Reviews.Entry>(g), StringComparer.Ordinal);
         var open = new List<Site>();
         var covered = new List<Judged>();

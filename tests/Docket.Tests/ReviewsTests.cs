@@ -4,7 +4,7 @@ using FluentAssertions;
 
 namespace Docket.Tests;
 
-/// <summary>Reviewed audit findings: the file format, matching and the hashes that expire a review. Pure.</summary>
+/// <summary>The reviewed file: its format, notes and the hashes that expire a review. Pure.</summary>
 public sealed class ReviewsTests
 {
     // Paths and names with the characters the format has to escape: spaces, colons, backslashes, control characters,
@@ -17,26 +17,14 @@ public sealed class ReviewsTests
 
     private static readonly Gen<string> HashGen = Gen.Char["0123456789abcdef"].Array[Reviews.HashLength].Select(a => new string(a));
 
-    private static readonly Gen<Reviews.Finding> FindingGen =
-        Gen.Select(Gen.Bool, Name, Gen.Int[1, 4], HashGen, HashGen, HashGen).Select(t =>
-        {
-            var (cite, path, n, code, decision, other) = t;
-            return cite
-                ? new Reviews.Finding("cite", path, $"adr/D{n}", $"adr/D{n + 1}", code, decision, other)
-                : new Reviews.Finding("drift", path, $"adr/D{n}", null, code, decision, null);
-        });
+    private const string Rev = "0123456789abcdef0123456789abcdef01234567";
 
-    private static readonly Gen<Reviews.Entry> EntryGen = Gen.Select(FindingGen, Name, (f, by) => new Reviews.Entry(f, by));
+    private static readonly Gen<Reviews.Entry> EntryGen =
+        Gen.Select(Name, Gen.Int[1, 4], HashGen, HashGen, Gen.Int[0, 2], Name)
+            .Select(t => new Reviews.Entry(new Reviews.Finding(t.Item1, $"adr/D{t.Item2}", t.Item3, t.Item4), t.Item6, Reviews.Verdicts[t.Item5], Rev));
 
-    // A few findings repeated often, so multisets have duplicates and overlap.
-    private static readonly Reviews.Finding[] Few =
-    [
-        new("cite", "a.cs", "adr/D1", "adr/D2", "000000000001", "000000000002", "000000000003"),
-        new("cite", "a.cs", "adr/D1", "adr/D3", "000000000001", "000000000002", "000000000004"),
-        new("drift", "b.cs", "adr/D1", null, "000000000005", "000000000002", null),
-    ];
-
-    private static readonly Gen<Reviews.Finding[]> FewFindings = Gen.OneOf(Few).Array[0, 8];
+    private static Reviews.Entry Entry(string path) =>
+        new(new Reviews.Finding(path, "adr/D1", "000000000001", "000000000002"), "human", "complies", Rev);
 
     [Fact]
     public void An_entry_line_parses_back_to_the_same_entry() =>
@@ -50,7 +38,7 @@ public sealed class ReviewsTests
     public void A_rendered_file_parses_back_to_its_entries() =>
         EntryGen.Array[0, 6].Sample(entries =>
         {
-            var (parsed, malformed) = Reviews.Parse(Reviews.Render(null, entries));
+            var (parsed, malformed, _) = Reviews.Parse(Reviews.Render(null, entries));
             malformed.Should().BeEmpty();
             parsed.Should().BeEquivalentTo(entries);
         });
@@ -63,39 +51,6 @@ public sealed class ReviewsTests
             var once = Reviews.Render(null, entries, notes);
             Reviews.Render(once, entries).Should().Be(once);
         });
-
-    [Fact]
-    public void Matching_splits_findings_and_entries_as_multisets() =>
-        Gen.Select(FewFindings, FewFindings).Sample((findings, reviewed) =>
-        {
-            var entries = reviewed.Select(f => new Reviews.Entry(f, "human")).ToList();
-            var outcome = Reviews.Match(findings, f => f, entries, _ => true);
-
-            outcome.Open.Count.Should().Be(findings.Length - outcome.Reviewed.Count);
-            outcome.Stale.Count.Should().Be(entries.Count - outcome.Reviewed.Count);
-            foreach (var f in Few)
-            {
-                var have = findings.Count(x => x == f);
-                var listed = reviewed.Count(x => x == f);
-                outcome.Reviewed.Count(x => x == f).Should().Be(Math.Min(have, listed));
-            }
-        });
-
-    [Fact]
-    public void An_entry_the_run_did_not_look_at_is_not_stale()
-    {
-        var entries = Few.Select(f => new Reviews.Entry(f, "human")).ToList();
-        var outcome = Reviews.Match(Array.Empty<Reviews.Finding>(), f => f, entries, e => e.Finding.Path == "b.cs");
-
-        outcome.Stale.Should().ContainSingle().Which.Finding.Path.Should().Be("b.cs");
-    }
-
-    [Fact]
-    public void Who_reviewed_does_not_affect_matching()
-    {
-        var outcome = Reviews.Match([Few[0]], f => f, [new Reviews.Entry(Few[0], "an agent")], _ => true);
-        outcome.Reviewed.Should().ContainSingle();
-    }
 
     [Fact]
     public void The_code_hash_ignores_indentation_blank_lines_and_citation_markers()
@@ -135,8 +90,8 @@ public sealed class ReviewsTests
     [Fact]
     public void A_note_stays_with_its_entry_and_goes_with_it()
     {
-        var keep = new Reviews.Entry(Few[0], "human");
-        var drop = new Reviews.Entry(Few[2], "human");
+        var keep = Entry("a.cs");
+        var drop = Entry("b.cs");
         var first = Reviews.Render(null, [keep, drop], new Dictionary<string, string>
         {
             [keep.Line] = "the code totals, D1 is right",
@@ -152,21 +107,20 @@ public sealed class ReviewsTests
     [Fact]
     public void Comments_set_off_at_the_top_of_the_file_stay()
     {
-        var entry = new Reviews.Entry(Few[0], "human");
+        var entry = Entry("a.cs");
         var previous = "# Findings reviewed before the 1.0 release.\n\n" + entry.Line + "\n";
 
         Reviews.Render(previous, [entry]).Should().Contain("# Findings reviewed before the 1.0 release.\n\n");
     }
 
     [Theory]
-    [InlineData("cite::a.cs::adr/D1 code=000000000001 decision=000000000002 by=x")]
-    [InlineData("drift::a.cs::adr/D1::adr/D2 code=000000000001 decision=000000000002 by=x")]
-    [InlineData("drift::a.cs::adr/D1 code=000000000001 decision=000000000002")]
-    [InlineData("drift::a.cs::adr/D1 code=00000000000 decision=000000000002 by=x")]
-    [InlineData("drift::a.cs::adr/D1 code=00000000000G decision=000000000002 by=x")]
-    [InlineData("drift::a.cs::adr/D1 code=000000000001 code=000000000001 decision=000000000002 by=x")]
-    [InlineData("other::a.cs::adr/D1 code=000000000001 decision=000000000002 by=x")]
-    [InlineData("drift::a\\u00.cs::adr/D1 code=000000000001 decision=000000000002 by=x")]
+    [InlineData("site::a.cs::adr/D1 code=000000000001 decision=000000000002 verdict=complies by=x")]
+    [InlineData("site::a.cs::adr/D1::adr/D2 code=000000000001 decision=000000000002 verdict=complies rev=0123456 by=x")]
+    [InlineData("site::a.cs::adr/D1 code=00000000000 decision=000000000002 verdict=complies rev=0123456 by=x")]
+    [InlineData("site::a.cs::adr/D1 code=00000000000G decision=000000000002 verdict=complies rev=0123456 by=x")]
+    [InlineData("site::a.cs::adr/D1 code=000000000001 code=000000000001 decision=000000000002 verdict=complies rev=0123456 by=x")]
+    [InlineData("other::a.cs::adr/D1 code=000000000001 decision=000000000002 verdict=complies rev=0123456 by=x")]
+    [InlineData("site::a\\u00.cs::adr/D1 code=000000000001 decision=000000000002 verdict=complies rev=0123456 by=x")]
     public void A_line_that_is_not_an_entry_is_reported(string line)
     {
         Reviews.ParseLine(line).Should().BeNull();
@@ -197,43 +151,6 @@ public sealed class ReviewsTests
         var parse = () => DocketConfig.Parse(json);
         parse.Should().Throw<FormatException>().WithMessage("*reviewed*");
     }
-
-    [Fact]
-    public void Equal_findings_at_two_sites_each_get_an_entry()
-    {
-        (string, Reviews.Finding)[] reported = [("a.cs:3", Few[0]), ("a.cs:40", Few[0]), ("b.cs:7", Few[2])];
-
-        Reviews.Targets(reported, ["all"]).Targets.Should().Equal(Few[0], Few[0], Few[2]);
-        Reviews.Targets(reported, ["a.cs:3", "a.cs:40"]).Targets.Should().Equal(Few[0], Few[0]);
-    }
-
-    [Fact]
-    public void A_site_listed_twice_is_recorded_once()
-    {
-        (string, Reviews.Finding)[] reported = [("a.cs:3", Few[0]), ("a.cs:3", Few[1])];
-
-        Reviews.Targets(reported, ["a.cs:3", "a.cs:3"]).Targets.Should().Equal(Few[0], Few[1]);
-    }
-
-    [Fact]
-    public void A_site_with_nothing_reported_is_named()
-    {
-        var (targets, missing) = Reviews.Targets([("a.cs:3", Few[0])], ["a.cs:3", "a.cs:4"]);
-
-        missing.Should().Be("a.cs:4");
-        targets.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Recording_every_finding_then_matching_leaves_none_open() =>
-        FewFindings.Sample(findings =>
-        {
-            var reported = findings.Select((f, i) => ($"a.cs:{i}", f)).ToList();
-            var entries = Reviews.Targets(reported, ["all"]).Targets.Select(f => new Reviews.Entry(f, "agent"));
-            var outcome = Reviews.Match(findings, f => f, entries, _ => true);
-            outcome.Open.Should().BeEmpty();
-            outcome.Stale.Should().BeEmpty();
-        });
 
     [Fact]
     public void The_code_hash_changes_when_bracketed_text_outside_a_comment_changes()

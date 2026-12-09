@@ -11,10 +11,7 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
-    docket audit    [--repo <dir>] [--effort standard|extra|max] [--min-agree <n>] [--cite-margin <x>] [--since <rev>]
-                    [--download-model] [--install-gpu] [--review <path:line>|all]... [--note <why>] [--by <name>]
-                    [--prune] [--no-cache] [<path>...]
-    docket audit    --worklist [--repo <dir>] [--since <rev>] [--format text|json] [--prune]
+    docket audit    [--repo <dir>] [--since <rev>] [--format text|json] [--prune]
                     [--review <path:line>|all]... [--verdict complies|violates|unsure] [--note <why>] [--by <name>]
                     [<path>...]
 
@@ -26,13 +23,9 @@ const string Usage = """
       delta     summarize as Markdown what a change did to decisions and relations, and the code in it that cites a
                 decision; prints nothing when there is nothing to report
       uncited   list the live decisions no code cites; needs `citations` in .docket.json
-      audit     embed the decisions and the citing code on this machine and list each citation whose code sits closer
-                to another decision in the same doc. Advisory: exits 0 whatever it finds. For each finding, read the
-                code and both decisions: fix a citation that names the wrong decision, and record a right one with
-                  docket audit <file> --review <path:line> --by <name> --note "<why>"
-                Do not edit the reviewed file by hand; its entries hold hashes only docket computes.
-                With --worklist, run no model: list every citation of a live decision that has no review of its current
-                code and decision text, with instructions for whoever reads them
+      audit     list every citation of a live decision that nobody has read since its code or decision last changed,
+                with instructions for whoever reads them. Runs no model. Advisory: exits 0 whatever it lists.
+                Record what was read with --review; do not edit the reviewed file by hand
 
       --repo                 repository root (default: the current directory)
       --baseline             baseline file, relative to the repo (default: `baseline` in .docket.json)
@@ -44,33 +37,14 @@ const string Usage = """
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
       --status               only decisions in docs with this status (repeatable; case is ignored)
-      --effort               audit: how many embedding models rank the citations: `standard` (default) runs EmbeddingGemma 2,
-                             `extra` adds gte-modernbert and `max` adds CodeRankEmbed. A GPU runs each model's fp32
-                             export. Citations more of the models flag are listed first, with how many flag each
-      --min-agree            audit: with `extra` or `max`, report only the citations at least this many models flag
-                             (default: 1)
-      --download-model       audit: fetch the models into the per-user cache if they are missing, checking their SHA-256
-      --install-gpu          audit, Windows: have Windows ML install the GPU providers it certifies for this machine
-                             (machine-wide; NVIDIA's is about 270 MB)
-      --cite-margin          audit: flag a citation when another decision beats it by more than this (default: each
-                             model's own); `standard` effort only
-      --review               audit: record the finding this run reported at <path:line> as reviewed, so later runs do not
-                             report it while its code and decisions are unchanged (repeatable; `all` for every finding).
-                             Needs `reviewed` in .docket.json
+      --review               audit: record what a reader found at <path:line> (repeatable; `all` for every listed
+                             citation), from a clean tree. Needs `reviewed` in .docket.json
+      --verdict              audit: what --review records: `complies` (default), `violates` or `unsure`. The last two
+                             are listed as known until the code or decision changes
       --note                 audit: the reason, written above each entry --review adds
-      --worklist             audit: list the citations to read instead of ranking them; --review then records what the
-                             reader found at <path:line>, from a clean tree
-      --verdict              audit --worklist: what --review records (default: complies). `violates` and `unsure` are
-                             listed as known until the code or decision changes
-      --format               audit --worklist: `text` (default) or `json`, one object per line
       --by                   audit: who reviewed it, written into each entry (default: human)
-      --prune                audit: remove reviewed entries that no longer match a finding
-      --no-cache             audit: neither reuse nor keep embeddings. By default each is kept in the
-                             per-user cache, keyed by every input that shapes it, and unused entries go after 30 days;
-                             DOCKET_AUDIT_CACHE moves the cache
-      --hosted, --model, --limit, --check, --drift-only
-                             audit: deprecated, and will be removed: a hosted model judging the findings, and the
-                             `drift` check it runs
+      --format               audit: `text` (default) or `json`, one object per line
+      --prune                audit: remove reviewed entries that no longer match a citation
 
     Settings live in .docket.json at the repository root.
     Under GitHub Actions, each new error is also written as an ::error annotation.
@@ -94,32 +68,14 @@ var verbose = false;
 var write = false;
 var whyPaths = new List<string>();
 var statuses = new List<string>();
-string? hosted = null;
-var model = "~openai/gpt-luna-latest";
-int? limit = 25;
-var driftOnly = false;
-var downloadModel = false;
-var installGpu = false;
 var review = new List<string>();
 string? note = null;
 var by = "human";
 var prune = false;
-var noCache = false;
-var checks = new List<string>();
-var effort = EmbedModels.Effort.Standard;
-double? citeMargin = null;
-var minAgree = 1;
-var deprecated = new List<string>();
-var worklist = false;
 string? verdictArg = null;
 string? format = null;
-var modelOptions = new List<string>();
 for (var i = 1; i < args.Length; i++)
 {
-    if (args[i] is "--effort" or "--min-agree" or "--cite-margin" or "--download-model" or "--install-gpu" or "--no-cache"
-        or "--hosted" or "--model" or "--limit" or "--check" or "--drift-only")
-        modelOptions.Add(args[i]);
-
     switch (args[i])
     {
         case "--repo" when i + 1 < args.Length:
@@ -149,44 +105,6 @@ for (var i = 1; i < args.Length; i++)
         case "--status" when verb == "uncited" && i + 1 < args.Length:
             statuses.Add(args[++i]);
             break;
-        case "--effort" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "standard" or "extra" or "max":
-            effort = Enum.Parse<EmbedModels.Effort>(args[++i], ignoreCase: true);
-            break;
-        // Deprecated: the hosted judge. The agent running the audit judges its findings instead.
-        case "--hosted" when verb == "audit" && i + 1 < args.Length:
-            deprecated.Add(args[i]);
-            hosted = args[++i];
-            break;
-        case "--model" when verb == "audit" && i + 1 < args.Length:
-            deprecated.Add(args[i]);
-            model = args[++i];
-            break;
-        case "--limit" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || int.TryParse(args[i + 1], out var n) && n > 0):
-            deprecated.Add(args[i]);
-            limit = args[++i] == "all" ? null : int.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
-            break;
-        case "--check" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "drift" or "cite":
-            deprecated.Add(args[i]);
-            checks.Add(args[++i]);
-            break;
-        case "--cite-margin" when verb == "audit" && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mg):
-            citeMargin = mg;
-            i++;
-            break;
-        case "--min-agree" when verb == "audit" && i + 1 < args.Length && int.TryParse(args[i + 1], out var ma) && ma > 0:
-            minAgree = ma;
-            i++;
-            break;
-        case "--drift-only" when verb == "audit":
-            deprecated.Add(args[i]);
-            driftOnly = true;
-            break;
-        case "--download-model" when verb == "audit":
-            downloadModel = true;
-            break;
-        case "--install-gpu" when verb == "audit":
-            installGpu = true;
-            break;
         case "--review" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || args[i + 1].Contains(':', StringComparison.Ordinal)):
             review.Add(args[++i]);
             break;
@@ -196,17 +114,11 @@ for (var i = 1; i < args.Length; i++)
         case "--by" when verb == "audit" && i + 1 < args.Length && args[i + 1].Trim().Length > 0:
             by = args[++i].Trim();
             break;
-        case "--worklist" when verb == "audit":
-            worklist = true;
-            break;
         case "--verdict" when verb == "audit" && i + 1 < args.Length && Reviews.Verdicts.Contains(args[i + 1]):
             verdictArg = args[++i];
             break;
         case "--format" when verb == "audit" && i + 1 < args.Length && args[i + 1] is "text" or "json":
             format = args[++i];
-            break;
-        case "--no-cache" when verb == "audit":
-            noCache = true;
             break;
         case "--prune" when verb == "audit":
             prune = true;
@@ -273,38 +185,14 @@ try
     {
         case "audit":
         {
-            if (worklist && modelOptions.Count > 0)
-            {
-                Console.Error.WriteLine($"docket audit: --worklist runs no model; drop {string.Join(", ", modelOptions.Distinct())}");
-                return 2;
-            }
-
-            if (!worklist && (verdictArg ?? format) is not null)
-            {
-                Console.Error.WriteLine("docket audit: --verdict and --format need --worklist");
-                return 2;
-            }
-
-            if (deprecated.Count > 0)
-                Console.Error.WriteLine($"docket audit: {string.Join(", ", deprecated.Distinct())} {(deprecated.Distinct().Count() == 1 ? "is" : "are")} deprecated and will be removed");
-            var settings = new AuditCommand.Settings(
-                hosted, model, limit, driftOnly,
-                checks.Count > 0 ? [.. checks.Distinct()] : hosted is null ? ["cite"] : ["cite", "drift"],
-                effort, citeMargin, downloadModel, installGpu,
-                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed, review, note, by, prune, minAgree,
-                noCache ? null : AuditCacheStore.DefaultRoot());
             var selected = AuditCommand.Select(graph, files, Read, baseFiles, readBase, options, repo, since, whyPaths, IgnoresCase(repo));
             if (selected is null)
                 return 2;
-            if (worklist)
-            {
-                var asked = new WorklistCommand.Settings(
-                    repo, args.Contains("--repo"), since, whyPaths.Count > 0 || since is not null, format == "json",
-                    settings.ReviewedFile, config.Reviewed, review, verdictArg ?? "complies", note, by, prune);
-                return WorklistCommand.Run(asked, graph, selected, options, Read);
-            }
-
-            return await AuditCommand.RunAsync(settings, graph, selected, options, Read);
+            var settings = new AuditCommand.Settings(
+                repo, args.Contains("--repo"), since, whyPaths.Count > 0 || since is not null, format == "json",
+                config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed,
+                review, verdictArg ?? "complies", note, by, prune);
+            return AuditCommand.Run(settings, graph, selected, options, Read);
         }
 
         case "delta":
