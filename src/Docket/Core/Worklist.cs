@@ -220,7 +220,7 @@ public static partial class Worklist
                 sb.Append('\n').Append($"{decision} \"{site.Pair.Decision.Title}\"  {site.Pair.DocPath}  decision={site.Finding.DecisionHash}\n");
             }
 
-            sb.Append($"  {row.Target}  {row.Item.Why}\n");
+            sb.Append($"  {Quote(row.Target)}  {row.Item.Why}\n");
             if (row.Item.Previous is { } previous)
             {
                 sb.Append($"    previous: {Review(previous)}{(row.Unreachable ? " (rev is unreachable)" : "")}\n");
@@ -291,6 +291,11 @@ public static partial class Worklist
         lines.Add(new { summary = counts });
         return string.Concat(lines.Select(l => JsonSerializer.Serialize(l, Json) + "\n"));
     }
+
+    /// <summary><paramref name="value"/> as one shell argument, quoted only when it needs to be.</summary>
+    public static string Quote(string value) => value.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '&' or ';' or '(' or ')')
+        ? $"'{value.Replace("'", "'\\''", StringComparison.Ordinal)}'"
+        : value;
 
     private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 

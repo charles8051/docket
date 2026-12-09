@@ -120,7 +120,7 @@ internal static class AuditCommand
         var rows = open.Take(s.Limit).Select(o => RowFor(s, o, sites, notes, git, read)).ToList();
         var known = plan.Known.Where(k => visible.Contains(k.Site)).Select(k => new Worklist.KnownRow(k, notes.GetValueOrDefault(k.Entry.Line))).ToList();
         var counts = new Worklist.Counts(open.Count, rows.Count, known.Count, plan.Complying.Count(c => visible.Contains(c.Site)), stale.Count);
-        var repo = s.NamedRepo ? $" --repo {Quote(s.Repo)}" : "";
+        var repo = s.NamedRepo ? $" --repo {Worklist.Quote(s.Repo)}" : "";
         var command = $"docket audit{repo} --review <target> --verdict complies|violates|unsure --by <name> --note \"<why>\"";
         Console.Write(s.AsJson
             ? Worklist.RenderJson(Instructions(), command, rows, known, counts)
@@ -196,7 +196,7 @@ internal static class AuditCommand
         var site = item.Site;
         var shared = sites.Count(x => x.Path == site.Path && x.Line == site.Line) > 1;
         var target = shared ? $"{site.Target}@{site.Decision}" : site.Target;
-        var row = new Worklist.Row(item, Quote(target));
+        var row = new Worklist.Row(item, target);
         if (item.Previous is { } previous)
             row = row with { Note = notes.GetValueOrDefault(previous.Line) };
 
@@ -268,10 +268,6 @@ internal static class AuditCommand
             }
         }
     }
-
-    private static string Quote(string value) => value.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '&' or ';' or '(' or ')')
-        ? $"'{value.Replace("'", "'\\''", StringComparison.Ordinal)}'"
-        : value;
 
     private static string Instructions()
     {

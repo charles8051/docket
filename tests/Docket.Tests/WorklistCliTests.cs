@@ -182,6 +182,20 @@ public sealed class WorklistCliTests : IDisposable
     }
 
     [Fact]
+    public void A_target_with_a_space_is_quoted_in_text_and_raw_in_json()
+    {
+        Write("src/Re try.cs", Pay);
+        Commit();
+
+        Docket("audit").Out.Should().Contain("'src/Re try.cs:1'  new");
+        var row = Docket("audit", "--format", "json", "src/Re try.cs").Out.Split('\n')[1];
+        var target = JsonDocument.Parse(row).RootElement.GetProperty("target").GetString()!;
+
+        target.Should().Be("src/Re try.cs:1");
+        Docket("audit", "--review", target).Exit.Should().Be(0);
+    }
+
+    [Fact]
     public void A_limit_cuts_the_list_and_review_all_records_only_what_was_shown()
     {
         var run = Docket("audit", "--limit", "1");
