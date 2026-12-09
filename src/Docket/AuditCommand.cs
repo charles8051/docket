@@ -121,7 +121,7 @@ internal static class AuditCommand
         var known = plan.Known.Where(k => visible.Contains(k.Site)).Select(k => new Worklist.KnownRow(k, notes.GetValueOrDefault(k.Entry.Line))).ToList();
         var counts = new Worklist.Counts(open.Count, rows.Count, known.Count, plan.Complying.Count(c => visible.Contains(c.Site)), stale.Count);
         var repo = s.NamedRepo ? $" --repo {Worklist.Quote(s.Repo)}" : "";
-        var command = $"docket audit{repo} --review <target> --verdict complies|violates|unsure --by <name> --note \"<why>\"";
+        var command = $"docket audit{repo} --review <target> --verdict <verdict> --by <name> --note \"<why>\"";
         Console.Write(s.AsJson
             ? Worklist.RenderJson(Instructions(), command, rows, known, counts)
             : Worklist.RenderText(Instructions(), command, rows, known, counts));

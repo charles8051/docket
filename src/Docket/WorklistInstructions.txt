@@ -7,7 +7,7 @@ How to work this list:
 - Judge only what the decision requires. Comments may be stale: judge what the code does.
 - A change that breaks code but not the decision is a defect, reported apart from drift. A citation that names the
   wrong decision is fixed, not judged.
-- Record each verdict with the "record with" command, putting the row's target in place of <target>. Repeat
+- Record each verdict with the "record with" command, putting the row's target in place of <target> and one of the verdicts below in place of <verdict>. Repeat
   --review in one command for rows that share a verdict and note. Quote a target that holds spaces.
     complies  the code does what the decision requires.
     violates  name the mechanism and the line in the note, then fix the code or report it. Do not edit a decision to

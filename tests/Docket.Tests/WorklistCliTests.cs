@@ -43,7 +43,7 @@ public sealed class WorklistCliTests : IDisposable
         first.Exit.Should().Be(0, first.Err);
         first.Out.Should().StartWith("How to work this list:")
             .And.Contain("src/Pay.cs:1  new")
-            .And.Contain("record with: docket audit --review <target> --verdict complies|violates|unsure")
+            .And.Contain("record with: docket audit --review <target> --verdict <verdict>")
             .And.Contain("worklist: 2 listed, 0 known, 0 reviewed, 0 stale");
 
         Docket("audit", "--review", "all", "--by", "agent").Exit.Should().Be(0);
