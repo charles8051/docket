@@ -20,7 +20,12 @@ internal static class AuditCommand
         string Verdict,
         string? Note,
         string By,
-        bool Prune);
+        bool Prune,
+        IReadOnlyList<string> Decisions,
+        int Limit);
+
+    /// <summary>How many listed citations a run shows without <c>--limit</c>: few enough for an agent to read whole.</summary>
+    public const int DefaultLimit = 50;
 
     /// <summary>
     /// The citations to audit: all of them, those in the named files, and with <paramref name="since"/> those whose
@@ -92,12 +97,17 @@ internal static class AuditCommand
             Console.Error.WriteLine($"docket audit: {s.ReviewedName} holds {retired} line(s) from the removed cite and drift checks; --review or --prune drops them");
 
         // Every site is matched, whatever the run is narrowed to, so an entry is never stale for being out of view.
+        var unknown = s.Decisions.Where(d => graph.Decisions.All(x => x.Id != d)).ToList();
+        if (unknown.Count > 0)
+            return Fail($"--decision {string.Join(", ", unknown)}: no such decision");
+
         var sites = Worklist.Sites(graph, read);
         var plan = Worklist.Build(sites, entries);
-        var wanted = selected.ToHashSet();
+        bool Chosen(string decision) => s.Decisions.Count == 0 || s.Decisions.Contains(decision);
+        var wanted = selected.Where(c => Chosen(c.Target)).ToHashSet();
         var inView = sites.Where(x => wanted.Contains(x.Pair.Citation)).ToList();
         var paths = selected.Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
-        var stale = plan.Stale.Where(e => !s.Narrowed || paths.Contains(e.Finding.Path)).ToList();
+        var stale = plan.Stale.Where(e => (!s.Narrowed || paths.Contains(e.Finding.Path)) && Chosen(e.Finding.Decision)).ToList();
         IReadOnlyList<Reviews.Entry> pruned = s.Prune ? stale : [];
 
         if (s.Review.Count > 0)
@@ -106,12 +116,15 @@ internal static class AuditCommand
         var notes = Reviews.Notes(previous);
         var visible = inView.ToHashSet();
         var git = new History(s.Repo);
-        var rows = plan.Open.Where(o => visible.Contains(o.Site)).Select(o => RowFor(s, o, sites, notes, git, read)).ToList();
+        var open = plan.Open.Where(o => visible.Contains(o.Site)).ToList();
+        var rows = open.Take(s.Limit).Select(o => RowFor(s, o, sites, notes, git, read)).ToList();
         var known = plan.Known.Where(k => visible.Contains(k.Site)).Select(k => new Worklist.KnownRow(k, notes.GetValueOrDefault(k.Entry.Line))).ToList();
-        var counts = new Worklist.Counts(rows.Count, known.Count, plan.Complying.Count(c => visible.Contains(c.Site)), stale.Count);
+        var counts = new Worklist.Counts(open.Count, rows.Count, known.Count, plan.Complying.Count(c => visible.Contains(c.Site)), stale.Count);
+        var repo = s.NamedRepo ? $" --repo {Quote(s.Repo)}" : "";
+        var command = $"docket audit{repo} --review <target> --verdict complies|violates|unsure --by <name> --note \"<why>\"";
         Console.Write(s.AsJson
-            ? Worklist.RenderJson(Instructions(), rows, known, counts)
-            : Worklist.RenderText(Instructions(), rows, known, counts));
+            ? Worklist.RenderJson(Instructions(), command, rows, known, counts)
+            : Worklist.RenderText(Instructions(), command, rows, known, counts));
 
         if (pruned.Count > 0 || (s.Prune && retired > 0))
         {
@@ -130,7 +143,7 @@ internal static class AuditCommand
         string? previous,
         IReadOnlyList<Reviews.Entry> pruned)
     {
-        var (targets, missing) = Worklist.Targets(plan, inView, s.Review);
+        var (targets, missing) = Worklist.Targets(plan, inView, s.Review, s.Limit);
         if (missing is not null)
             return Fail($"--review {missing}: no citation of a live decision there");
 
@@ -151,7 +164,9 @@ internal static class AuditCommand
         var (add, remove) = Worklist.Record(plan, targets, s.Verdict, rev, s.By);
         if (add.Count > 0 || remove.Count > 0 || pruned.Count > 0)
             Write(s, entries, previous, add, [.. remove, .. pruned]);
-        Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {add.Count} review(s) recorded as {s.Verdict}");
+        var recorded = targets.ToHashSet();
+        var left = plan.Open.Count(o => inView.Contains(o.Site) && !recorded.Contains(o.Site));
+        Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {add.Count} review(s) recorded as {s.Verdict}; {left} still listed");
         return 0;
     }
 
@@ -181,8 +196,7 @@ internal static class AuditCommand
         var site = item.Site;
         var shared = sites.Count(x => x.Path == site.Path && x.Line == site.Line) > 1;
         var target = shared ? $"{site.Target}@{site.Decision}" : site.Target;
-        var repo = s.NamedRepo ? $" --repo {Quote(s.Repo)}" : "";
-        var row = new Worklist.Row(item, $"docket audit{repo} --review {Quote(target)} --verdict complies --by <name> --note \"<why>\"");
+        var row = new Worklist.Row(item, Quote(target));
         if (item.Previous is { } previous)
             row = row with { Note = notes.GetValueOrDefault(previous.Line) };
 

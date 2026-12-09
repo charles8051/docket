@@ -11,7 +11,7 @@ const string Usage = """
     docket why      [--repo <dir>] <path>...
     docket delta    [--repo <dir>] --since <rev>
     docket uncited  [--repo <dir>] [--status <status>]...
-    docket audit    [--repo <dir>] [--since <rev>] [--format text|json] [--prune]
+    docket audit    [--repo <dir>] [--since <rev>] [--decision <id>]... [--limit <n>|all] [--format text|json] [--prune]
                     [--review <path:line>|all]... [--verdict complies|violates|unsure] [--note <why>] [--by <name>]
                     [<path>...]
 
@@ -37,8 +37,10 @@ const string Usage = """
       --verbose              also print the errors that are already known
       --write                apply the migration instead of printing it
       --status               only decisions in docs with this status (repeatable; case is ignored)
-      --review               audit: record what a reader found at <path:line> (repeatable; `all` for every listed
-                             citation), from a clean tree. Needs `reviewed` in .docket.json
+      --decision             audit: only citations of this decision (repeatable)
+      --limit                audit: how many citations to list (default: 50; `all` for every one)
+      --review               audit: record what a reader found at <path:line> (repeatable; `all` for the citations the
+                             same options would list), from a clean tree. Needs `reviewed` in .docket.json
       --verdict              audit: what --review records: `complies` (default), `violates` or `unsure`. The last two
                              are listed as known until the code or decision changes
       --note                 audit: the reason, written above each entry --review adds
@@ -74,6 +76,8 @@ var by = "human";
 var prune = false;
 string? verdictArg = null;
 string? format = null;
+var decisionIds = new List<string>();
+var limit = AuditCommand.DefaultLimit;
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
@@ -104,6 +108,17 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--status" when verb == "uncited" && i + 1 < args.Length:
             statuses.Add(args[++i]);
+            break;
+        case "--decision" when verb == "audit" && i + 1 < args.Length:
+            decisionIds.Add(args[++i]);
+            break;
+        case "--limit" when verb == "audit" && i + 1 < args.Length && args[i + 1] == "all":
+            limit = int.MaxValue;
+            i++;
+            break;
+        case "--limit" when verb == "audit" && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) && n > 0:
+            limit = n;
+            i++;
             break;
         case "--review" when verb == "audit" && i + 1 < args.Length && (args[i + 1] == "all" || args[i + 1].Contains(':', StringComparison.Ordinal)):
             review.Add(args[++i]);
@@ -191,7 +206,7 @@ try
             var settings = new AuditCommand.Settings(
                 repo, args.Contains("--repo"), since, whyPaths.Count > 0 || since is not null, format == "json",
                 config.Reviewed is null ? null : RepoFiles.WritablePath(repo, config.Reviewed), config.Reviewed,
-                review, verdictArg ?? "complies", note, by, prune);
+                review, verdictArg ?? "complies", note, by, prune, decisionIds, limit);
             return AuditCommand.Run(settings, graph, selected, options, Read);
         }
 

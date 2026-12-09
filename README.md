@@ -200,9 +200,10 @@ in `.docket.json`. In `--graph` output, each doc and decision lists the citation
 lists every citation of a live decision that nobody has read since its code or decision last changed, with
 instructions for whoever reads them, usually an agent. It needs `citations` in `.docket.json`.
 
-Each row prints its own `--review` command. With `reviewed` set in `.docket.json`, that records `--verdict complies`,
+The output gives one `--review` command for its rows. With `reviewed` set in `.docket.json`, that records `--verdict complies`,
 `violates` or `unsure` in the reviewed file, from a clean tree. A citation that changed after a review shows the
-earlier verdict and the diff since. `--since <rev>` and paths narrow the list, and `--format json` emits JSON lines.
+earlier verdict and the diff since. A run lists 50 citations unless `--limit` says otherwise. `--since <rev>`,
+`--decision <id>` and paths narrow the list, and `--format json` emits JSON lines.
 
 From a clone of this repository, `dotnet run --project src/Docket -- check --repo <path-to-repo>` runs the source.
 
