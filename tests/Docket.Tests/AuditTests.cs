@@ -4,7 +4,7 @@ using FluentAssertions;
 
 namespace Docket.Tests;
 
-/// <summary>The pure half of `docket audit`: pairs, decision text, code window, and reading the model's reply.</summary>
+/// <summary>What a reader of `docket audit` is shown: pairs, decision text and the code window.</summary>
 public sealed class AuditTests
 {
     private const string Adr = """
@@ -83,75 +83,4 @@ public sealed class AuditTests
                 && window.Count(w => w.StartsWith(">>", StringComparison.Ordinal)) == 1
                 && window.All(w => w.EndsWith(": l" + w.Split(':')[0].TrimStart('>', ' '), StringComparison.Ordinal));
         });
-
-    [Theory]
-    [InlineData("""{"verdict":"drifted","confidence":0.9,"explanation":"Retries twice."}""", Audit.Agreement.Drifted, 0.9)]
-    [InlineData("```json\n{\"verdict\": \"Agrees\", \"confidence\": 1.4, \"explanation\": \"ok\"}\n```", Audit.Agreement.Agrees, 1.0)]
-    [InlineData("""{"verdict":"maybe"}""", Audit.Agreement.Unsure, 0.0)]
-    [InlineData("""{"verdict":1,"confidence":"high","explanation":[]}""", Audit.Agreement.Unsure, 0.0)]
-    [InlineData("""[{"verdict":"drifted","confidence":0.5}]""", Audit.Agreement.Drifted, 0.5)]
-    public void Reads_the_reply(string reply, Audit.Agreement agreement, double confidence)
-    {
-        var v = Audit.ParseVerdict(reply);
-        v.Agreement.Should().Be(agreement);
-        v.Confidence.Should().Be(confidence);
-    }
-
-    [Fact]
-    public void An_unreadable_reply_is_unsure_and_keeps_the_text()
-    {
-        var v = Audit.ParseVerdict("I think it is fine");
-        v.Agreement.Should().Be(Audit.Agreement.Unsure);
-        v.Explanation.Should().Contain("I think it is fine");
-    }
-
-    [Fact]
-    public void Any_reply_parses_without_throwing() =>
-        Gen.String.Sample(s => Audit.ParseVerdict(s) is { Confidence: >= 0 and <= 1 });
-
-    [Fact]
-    public void Renders_one_line_and_the_explanation()
-    {
-        var pair = Pairs()[0];
-        Audit.Render(pair, new Audit.Verdict(Audit.Agreement.Drifted, 0.85, "Retries twice."))
-            .Should().Be("src/pay.cs:3: DRIFTED (0.85) pay-adr/D1 \"Decision 1: Retry three times\"\n    Retries twice.");
-    }
-
-    private static CitationFit.Fit MisfitOfD1()
-    {
-        var c1 = new CitationFit.Candidate(new DecisionNode("pay-adr/D1", "pay-adr", 1, null, "Decision 1: Retry"), "docs/pay.md", "## Decision 1: Retry\nRetry three times.");
-        var c3 = new CitationFit.Candidate(new DecisionNode("pay-adr/D3", "pay-adr", 3, null, "Decision 3: Jitter"), "docs/pay.md", "## Decision 3: Jitter\nAdd jitter.");
-        return new CitationFit.Fit(new Citation("src/pay.cs", 3, "pay-adr/D1"), c1, 0.6, 2, 2, c3, 0.8, 2, c3, 0.8);
-    }
-
-    [Fact]
-    public void The_citation_question_shows_the_code_and_both_decisions()
-    {
-        var prompt = Audit.CitationUserPrompt(MisfitOfD1(), ">> 3: Jitter();");
-        prompt.Should().Contain(">> 3: Jitter();").And.Contain("Retry three times.").And.Contain("Add jitter.");
-        prompt.IndexOf("Retry three times.", StringComparison.Ordinal).Should().BeLessThan(prompt.IndexOf("Add jitter.", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData("""{"follows":"other","confidence":0.8,"explanation":"Jitter."}""", Audit.Follows.Other, 0.8)]
-    [InlineData("```json\n{\"follows\":\"Cited\",\"confidence\":2}\n```", Audit.Follows.Cited, 1.0)]
-    [InlineData("""{"follows":"both"}""", Audit.Follows.Both, 0.0)]
-    [InlineData("""{"follows":"neither","confidence":0.4}""", Audit.Follows.Neither, 0.4)]
-    [InlineData("""{"follows":3}""", Audit.Follows.Unsure, 0.0)]
-    [InlineData("no idea", Audit.Follows.Unsure, 0.0)]
-    public void Reads_the_citation_reply(string reply, Audit.Follows follows, double confidence)
-    {
-        var v = Audit.ParseCitationVerdict(reply);
-        v.Follows.Should().Be(follows);
-        v.Confidence.Should().Be(confidence);
-    }
-
-    [Fact]
-    public void Any_citation_reply_parses_without_throwing() =>
-        Gen.String.Sample(s => Audit.ParseCitationVerdict(s) is { Confidence: >= 0 and <= 1 });
-
-    [Fact]
-    public void A_wrong_citation_names_the_decision_the_code_follows() =>
-        Audit.RenderCitation(MisfitOfD1(), new Audit.CitationVerdict(Audit.Follows.Other, 0.9, "It adds jitter."))
-            .Should().Be("src/pay.cs:3: CITE (0.90) pay-adr/D1 -> pay-adr/D3 \"Decision 3: Jitter\"\n    It adds jitter.");
 }

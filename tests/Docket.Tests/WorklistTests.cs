@@ -11,7 +11,7 @@ public sealed class WorklistTests
     {
         var node = new DecisionNode($"adr/D{decision}", "adr", decision, null);
         var pair = new Audit.Pair(new Citation(path, line, node.Id), node, "docs/adr.md", text, "", 1);
-        return new Worklist.Site(pair, new Reviews.Finding("site", path, node.Id, null, Reviews.Hash(code), Reviews.Hash(text), null));
+        return new Worklist.Site(pair, new Reviews.Finding(path, node.Id, Reviews.Hash(code), Reviews.Hash(text)));
     }
 
     private const string Rev = "0123456789abcdef0123456789abcdef01234567";
@@ -119,14 +119,14 @@ public sealed class WorklistTests
     }
 
     [Fact]
-    public void Entries_are_written_by_check_then_path_then_decision()
+    public void Entries_are_written_by_path_then_decision()
     {
         var entries = new[] { ("b.cs", 1), ("a.cs.bak", 1), ("a.cs", 2), ("a.cs", 1) }
             .Select(t => new Reviews.Entry(Site(t.Item1, 1, t.Item2, "x", "t").Finding, "h", "complies", Rev));
 
-        var (parsed, _) = Reviews.Parse(Reviews.Render(null, entries));
+        var parsed = Reviews.Parse(Reviews.Render(null, entries));
 
-        parsed.Select(e => $"{e.Finding.Path} {e.Finding.Decision}").Should()
+        parsed.Entries.Select(e => $"{e.Finding.Path} {e.Finding.Decision}").Should()
             .Equal("a.cs adr/D1", "a.cs adr/D2", "a.cs.bak adr/D1", "b.cs adr/D1");
     }
 }

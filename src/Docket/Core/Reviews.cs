@@ -6,58 +6,31 @@ using System.Text.RegularExpressions;
 namespace Docket.Core;
 
 /// <summary>
-/// Audit findings someone has read and decided to keep. An entry names a finding without a line number and records
-/// hashes of the code and decision text the reviewer read, so a review holds while those stay the same and expires
-/// when either changes. Pure: the shell reads and writes the file.
+/// Citations someone has read against their decision. An entry names a citation without a line number and records
+/// hashes of the code and decision text the reader read, so a review holds while those stay the same and expires when
+/// either changes. Pure: the shell reads and writes the file.
 /// </summary>
 public static partial class Reviews
 {
-    /// <summary>What a reader may record about one citation's site.</summary>
+    /// <summary>What a reader may record about one citation.</summary>
     public static readonly IReadOnlyList<string> Verdicts = ["complies", "violates", "unsure"];
 
-    /// <summary>One thing that was read: a <c>cite</c> flag, a <c>drift</c> pair or a <c>site</c> from the worklist, with
-    /// what it was judged on.</summary>
-    /// <param name="Sibling">For <c>cite</c>, the decision the citation lost to; otherwise null.</param>
-    /// <param name="Code">Hash of the code window the check reads.</param>
+    /// <summary>One citation, with what a reader of it is shown.</summary>
+    /// <param name="Code">Hash of the code window around the citation.</param>
     /// <param name="DecisionHash">Hash of the cited decision's text.</param>
-    /// <param name="SiblingHash">Hash of the sibling's text; null unless <c>cite</c>.</param>
-    public sealed record Finding(
-        string Check,
-        string Path,
-        string Decision,
-        string? Sibling,
-        string Code,
-        string DecisionHash,
-        string? SiblingHash)
+    public sealed record Finding(string Path, string Decision, string Code, string DecisionHash)
     {
-        /// <summary>The finding's line in the file, without who reviewed it. Two findings match when their keys are equal.</summary>
-        public string Key
-        {
-            get
-            {
-                var identity = Sibling is null ? $"{Check}::{Escape(Path)}::{Decision}" : $"{Check}::{Escape(Path)}::{Decision}::{Sibling}";
-                var fields = $"code={Code} decision={DecisionHash}";
-                return SiblingHash is null ? $"{identity} {fields}" : $"{identity} {fields} other={SiblingHash}";
-            }
-        }
+        /// <summary>The start of the entry's line. Two findings match when their keys are equal.</summary>
+        public string Key => $"site::{Escape(Path)}::{Decision} code={Code} decision={DecisionHash}";
     }
 
-    /// <summary>A recorded review: the finding and who read it.</summary>
-    /// <param name="Verdict">For <c>site</c>, one of <see cref="Verdicts"/>; otherwise null.</param>
-    /// <param name="Rev">For <c>site</c>, the commit the reviewer read; otherwise null. It does not affect matching.</param>
-    public sealed record Entry(Finding Finding, string By, string? Verdict = null, string? Rev = null)
+    /// <summary>A recorded review.</summary>
+    /// <param name="Verdict">One of <see cref="Verdicts"/>.</param>
+    /// <param name="Rev">The commit the reviewer read. It does not affect matching.</param>
+    public sealed record Entry(Finding Finding, string By, string Verdict, string Rev)
     {
-        public string Line => Verdict is null
-            ? $"{Finding.Key} by={Escape(By)}"
-            : $"{Finding.Key} verdict={Verdict} rev={Rev} by={Escape(By)}";
+        public string Line => $"{Finding.Key} verdict={Verdict} rev={Rev} by={Escape(By)}";
     }
-
-    /// <summary>What matching found.</summary>
-    /// <param name="Open">Items no entry covers. Report these.</param>
-    /// <param name="Reviewed">Items an entry covers. Count, do not report.</param>
-    /// <param name="Stale">Entries in scope that no item matches: the citation was fixed or moved, or the code or a
-    /// decision changed since the review.</param>
-    public sealed record Outcome<T>(IReadOnlyList<T> Open, IReadOnlyList<T> Reviewed, IReadOnlyList<Entry> Stale);
 
     public const string Header =
         "# docket reviewed audit findings: one per line. An entry stops matching when the code or a decision it hashes changes.\n"
@@ -91,74 +64,29 @@ public static partial class Reviews
     public static string TextHash(string text) => Hash(Whitespace().Replace(text, " ").Trim());
 
     /// <summary>
-    /// Pairs items with entries as multisets: an entry covers one item whose finding has an equal key. An entry left
-    /// over is stale only when <paramref name="inScope"/> says this run could have produced its finding; entries for
-    /// checks or files the run did not look at are neither matched nor stale.
+    /// The entries from a reviewed file, the 1-based numbers of lines that are not entries, and how many lines the
+    /// removed <c>cite</c> and <c>drift</c> checks wrote. Those are skipped, and the next write leaves them out.
     /// </summary>
-    public static Outcome<T> Match<T>(IEnumerable<T> items, Func<T, Finding> finding, IEnumerable<Entry> entries, Func<Entry, bool> inScope)
-    {
-        var remaining = new Dictionary<string, Queue<Entry>>(StringComparer.Ordinal);
-        foreach (var e in entries)
-        {
-            if (!remaining.TryGetValue(e.Finding.Key, out var queue))
-                remaining[e.Finding.Key] = queue = new Queue<Entry>();
-            queue.Enqueue(e);
-        }
-
-        var open = new List<T>();
-        var reviewed = new List<T>();
-        foreach (var item in items)
-        {
-            if (remaining.TryGetValue(finding(item).Key, out var queue) && queue.TryDequeue(out _))
-                reviewed.Add(item);
-            else
-                open.Add(item);
-        }
-
-        var stale = remaining.Values.SelectMany(q => q).Where(inScope).ToList();
-        return new Outcome<T>(open, reviewed, stale);
-    }
-
-    /// <summary>
-    /// The findings <c>--review</c> records. <c>all</c> takes every reported finding; otherwise each finding reported at
-    /// a listed <c>path:line</c> site, once however often the site is listed. Equal findings at different sites each
-    /// count, so each gets its own entry, as matching needs. <paramref name="Missing"/> is the first listed site where
-    /// nothing was reported; the run records nothing then.
-    /// </summary>
-    public static (IReadOnlyList<Finding> Targets, string? Missing) Targets(IReadOnlyList<(string Site, Finding Finding)> reported, IReadOnlyList<string> review)
-    {
-        if (review.Contains("all"))
-            return ([.. reported.Select(r => r.Finding)], null);
-
-        var sites = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var site in review)
-        {
-            if (!reported.Any(r => r.Site == site))
-                return ([], site);
-            sites.Add(site);
-        }
-
-        return ([.. reported.Where(r => sites.Contains(r.Site)).Select(r => r.Finding)], null);
-    }
-
-    /// <summary>The entries from a reviewed file, and the 1-based numbers of lines that are not entries.</summary>
-    public static (IReadOnlyList<Entry> Entries, IReadOnlyList<int> Malformed) Parse(string text)
+    public static (IReadOnlyList<Entry> Entries, IReadOnlyList<int> Malformed, int Retired) Parse(string text)
     {
         var entries = new List<Entry>();
         var malformed = new List<int>();
+        var retired = 0;
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i].Trim();
             if (line.Length == 0 || line.StartsWith('#'))
                 continue;
-            if (ParseLine(line) is { } entry)
+            if (line.StartsWith("cite::", StringComparison.Ordinal) || line.StartsWith("drift::", StringComparison.Ordinal))
+                retired++;
+            else if (ParseLine(line) is { } entry)
                 entries.Add(entry);
             else
                 malformed.Add(i + 1);
         }
 
-        return (entries, malformed);
+        return (entries, malformed, retired);
     }
 
     public static Entry? ParseLine(string line)
@@ -167,7 +95,7 @@ public static partial class Reviews
         if (tokens.Length < 2)
             return null;
         var parts = tokens[0].Split("::");
-        if (parts.Length is not (3 or 4) || parts[0] is not ("cite" or "drift" or "site") || (parts[0] == "cite") != (parts.Length == 4))
+        if (parts is not ["site", _, _])
             return null;
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -178,28 +106,23 @@ public static partial class Reviews
                 return null;
         }
 
-        var cite = parts[0] == "cite";
-        var site = parts[0] == "site";
-        string[] expected = cite ? ["code", "decision", "other", "by"] : site ? ["code", "decision", "verdict", "rev", "by"] : ["code", "decision", "by"];
+        string[] expected = ["code", "decision", "verdict", "rev", "by"];
         if (fields.Count != expected.Length || expected.Any(k => !fields.ContainsKey(k)))
             return null;
-        if (!IsHash(fields["code"]) || !IsHash(fields["decision"]) || (cite && !IsHash(fields["other"])))
-            return null;
         // The rev is passed to git, so only a commit id is accepted.
-        if (site && (!Verdicts.Contains(fields["verdict"]) || !IsCommit(fields["rev"])))
+        if (!IsHash(fields["code"]) || !IsHash(fields["decision"]) || !Verdicts.Contains(fields["verdict"]) || !IsCommit(fields["rev"]))
             return null;
         if (Unescape(parts[1]) is not { Length: > 0 } path || Unescape(fields["by"]) is not { Length: > 0 } by)
             return null;
 
-        var finding = new Finding(parts[0], path, parts[2], cite ? parts[3] : null, fields["code"], fields["decision"], cite ? fields["other"] : null);
-        return new Entry(finding, by, site ? fields["verdict"] : null, site ? fields["rev"] : null);
+        return new Entry(new Finding(path, parts[2], fields["code"], fields["decision"]), by, fields["verdict"], fields["rev"]);
     }
 
     /// <summary>
     /// The reviewed file for <paramref name="entries"/>, keeping the notes in <paramref name="previous"/>. A run of
     /// <c>#</c> lines directly above an entry is that entry's note and moves with it; it goes when the entry goes.
     /// Comments before the first entry, set off by a blank line, stay at the top. <paramref name="notes"/> gives new
-    /// entries their notes, keyed by <see cref="Entry.Line"/>. Entries are written by check, path, then decision, so
+    /// entries their notes, keyed by <see cref="Entry.Line"/>. Entries are written by path, then decision, so
     /// reviews of different sites change different lines.
     /// </summary>
     public static string Render(string? previous, IEnumerable<Entry> entries, IReadOnlyDictionary<string, string>? notes = null)
@@ -210,8 +133,7 @@ public static partial class Reviews
         if (preamble.Count > 0)
             sb.Append(string.Concat(preamble.Select(l => l + "\n"))).Append('\n');
         var ordered = entries
-            .OrderBy(e => e.Finding.Check, StringComparer.Ordinal)
-            .ThenBy(e => e.Finding.Path, StringComparer.Ordinal)
+            .OrderBy(e => e.Finding.Path, StringComparer.Ordinal)
             .ThenBy(e => e.Finding.Decision, StringComparer.Ordinal)
             .ThenBy(e => e.Line, StringComparer.Ordinal);
         foreach (var line in ordered.Select(e => e.Line))

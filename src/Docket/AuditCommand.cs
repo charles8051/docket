@@ -1,44 +1,26 @@
-using System.Globalization;
 using Docket.Core;
 
 namespace Docket;
 
 /// <summary>
-/// Shell for <c>docket audit</c>. Selects the citations to audit, then runs two checks:
-/// <list type="bullet">
-/// <item><c>cite</c>: embeds the decisions and the citing code in-process with the models <c>--effort</c> picks, ranks
-/// each cited decision against its doc's other decisions (<see cref="CitationFit"/>), and reports the citations the
-/// models placed closer to a sibling. The agent or person running the audit judges each finding.</item>
-/// <item><c>drift</c>, deprecated with <c>--hosted</c>: asks a hosted model whether the code around each citation does
-/// what its decision says.</item>
-/// </list>
-/// Nothing leaves the machine unless <c>--hosted</c> is passed. With it, a hosted model is also asked which of the two
-/// decisions each flagged citation carries out. The model calls share one budget, <c>--limit</c>, spent on <c>cite</c>
-/// first because its questions are targeted.
+/// Shell for <c>docket audit</c>. Reads the reviewed file, lists what <see cref="Worklist"/> leaves open with the diffs
+/// git gives, or records verdicts.
 /// </summary>
 internal static class AuditCommand
 {
     public sealed record Settings(
-        string? Hosted,
-        string Model,
-        int? Limit,
-        bool DriftOnly,
-        IReadOnlyList<string> Checks,
-        EmbedModels.Effort Effort,
-        double? CiteMargin,
-        bool DownloadModel = false,
-        bool InstallGpu = false,
-        string? ReviewedFile = null,
-        string? ReviewedName = null,
-        IReadOnlyList<string>? Review = null,
-        string? Note = null,
-        string By = "human",
-        bool Prune = false,
-        int MinAgree = 1,
-        string? CacheRoot = null
-    );
-
-    private const int Parallelism = 4;
+        string Repo,
+        bool NamedRepo,
+        string? Since,
+        bool Narrowed,
+        bool AsJson,
+        string? ReviewedFile,
+        string? ReviewedName,
+        IReadOnlyList<string> Review,
+        string Verdict,
+        string? Note,
+        string By,
+        bool Prune);
 
     /// <summary>
     /// The citations to audit: all of them, those in the named files, and with <paramref name="since"/> those whose
@@ -74,8 +56,9 @@ internal static class AuditCommand
         if (since is not null)
         {
             // A pair is touched when its source file changed or the doc holding its decision changed.
-            var now = files.Where(f => options.IsCited(f) || DocketRun.IsMarkdown(f)).ToDictionary(f => f, read, StringComparer.Ordinal);
-            var atBase = baseFiles.Where(f => options.IsCited(f) || DocketRun.IsMarkdown(f)).ToDictionary(f => f, readBase, StringComparer.Ordinal);
+            bool Wanted(string f) => options.IsCited(f) || DocketRun.IsMarkdown(f);
+            var now = files.Where(Wanted).ToDictionary(f => f, read, StringComparer.Ordinal);
+            var atBase = baseFiles.Where(Wanted).ToDictionary(f => f, readBase, StringComparer.Ordinal);
             var changed = Delta.ChangedSources(now, atBase);
             var docPaths = graph.Docs.ToDictionary(d => d.Id, d => d.Path, StringComparer.Ordinal);
             var docOf = graph.Decisions.ToDictionary(d => d.Id, d => docPaths.GetValueOrDefault(d.DocId), StringComparer.Ordinal);
@@ -85,483 +68,202 @@ internal static class AuditCommand
         return selected.ToList();
     }
 
-    public static async Task<int> RunAsync(Settings s, DocGraph graph, IReadOnlyList<Citation> selected, CheckOptions options, Func<string, string> read)
+    public static int Run(Settings s, DocGraph graph, IReadOnlyList<Citation> selected, CheckOptions options, Func<string, string> read)
     {
         if (options.Citations is not { Count: > 0 })
             return Fail("no code is read for citations; set `citations` in .docket.json");
-
-        // Hosted submission is opt-in per run: decision text and source code leave the machine.
-        if (s.Hosted is not null and not "openrouter")
-            return Fail($"--hosted {s.Hosted}: only openrouter is known");
-        var hosted = s.Hosted is not null;
-        var runCite = s.Checks.Contains("cite");
-        var runDrift = s.Checks.Contains("drift");
-        if (!hosted && runDrift)
-            return Fail("the drift check asks a hosted model; pass --hosted openrouter to allow it");
-
-        var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
-        if (hosted && string.IsNullOrWhiteSpace(key))
-            return Fail("OPENROUTER_API_KEY is not set");
-
-        // Reviewed findings: someone read them and decided they stand. Each entry hashes what was read, so it lapses on
-        // its own when the code or a decision changes.
-        var review = s.Review ?? [];
-        if (s.ReviewedFile is null && (review.Count > 0 || s.Prune))
+        if (s.ReviewedFile is null && (s.Review.Count > 0 || s.Prune))
             return Fail("--review and --prune need a reviewed file; set `reviewed` in .docket.json");
-        string? reviewedText = null;
+
+        string? previous = null;
+        var retired = 0;
         IReadOnlyList<Reviews.Entry> entries = [];
         if (s.ReviewedFile is not null && File.Exists(s.ReviewedFile))
         {
-            reviewedText = File.ReadAllText(s.ReviewedFile);
-            var (parsed, malformed) = Reviews.Parse(reviewedText);
+            previous = File.ReadAllText(s.ReviewedFile);
+            var (parsed, malformed, old) = Reviews.Parse(previous);
             if (malformed.Count > 0)
                 return Fail($"{s.ReviewedName}: line {string.Join(", ", malformed)} is not a reviewed finding");
             entries = parsed;
+            retired = old;
         }
 
-        var selectedPaths = selected.Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
-        var sourceLines = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        string[] Lines(string path)
+        if (retired > 0)
+            Console.Error.WriteLine($"docket audit: {s.ReviewedName} holds {retired} line(s) from the removed cite and drift checks; --review or --prune drops them");
+
+        // Every site is matched, whatever the run is narrowed to, so an entry is never stale for being out of view.
+        var sites = Worklist.Sites(graph, read);
+        var plan = Worklist.Build(sites, entries);
+        var wanted = selected.ToHashSet();
+        var inView = sites.Where(x => wanted.Contains(x.Pair.Citation)).ToList();
+        var paths = selected.Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+        var stale = plan.Stale.Where(e => !s.Narrowed || paths.Contains(e.Finding.Path)).ToList();
+        IReadOnlyList<Reviews.Entry> pruned = s.Prune ? stale : [];
+
+        if (s.Review.Count > 0)
+            return RecordReviews(s, plan, inView, entries, previous, pruned);
+
+        var notes = Reviews.Notes(previous);
+        var visible = inView.ToHashSet();
+        var git = new History(s.Repo);
+        var rows = plan.Open.Where(o => visible.Contains(o.Site)).Select(o => RowFor(s, o, sites, notes, git, read)).ToList();
+        var known = plan.Known.Where(k => visible.Contains(k.Site)).Select(k => new Worklist.KnownRow(k, notes.GetValueOrDefault(k.Entry.Line))).ToList();
+        var counts = new Worklist.Counts(rows.Count, known.Count, plan.Complying.Count(c => visible.Contains(c.Site)), stale.Count);
+        Console.Write(s.AsJson
+            ? Worklist.RenderJson(Instructions(), rows, known, counts)
+            : Worklist.RenderText(Instructions(), rows, known, counts));
+
+        if (pruned.Count > 0 || (s.Prune && retired > 0))
         {
-            if (!sourceLines.TryGetValue(path, out var lines))
-                sourceLines[path] = lines = read(path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r');
-            return lines;
+            Write(s, entries, previous, [], pruned);
+            Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {pruned.Count} stale entr{(pruned.Count == 1 ? "y" : "ies")} removed");
         }
 
-        var stale = new List<Reviews.Entry>();
-        var reported = new List<(Citation Citation, Reviews.Finding Finding)>();
-        var reviewedCount = 0;
-
-        if (hosted)
-        {
-            Console.Error.WriteLine("docket audit: --hosted is deprecated and will be removed; read each finding and judge it yourself");
-            Console.Error.WriteLine("docket audit: each request carries decision text and an unredacted window of source, secrets included");
-        }
-        var budget = s.Limit ?? int.MaxValue;
-        using var client = hosted ? new OpenRouter(key!, s.Model) : null;
-        var usage = new List<Usage>();
-
-        // Vectors and judge replies from earlier runs, keyed by every input that shapes them. Never in the repository.
-        var cache = s.CacheRoot is null ? null : new AuditCacheStore(s.CacheRoot, TimeProvider.System);
-        var embedReused = 0;
-        var embedComputed = 0;
-        var repliesReused = 0;
-        var repliesAsked = 0;
-
-        // cite: the embedder ranks every selected citation; the model is asked only about the ones it flags.
-        var citeFindings = 0;
-        var citeAsked = 0;
-        var citeFlagged = 0;
-        if (runCite)
-        {
-            var all = CitationFit.Candidates(graph, read);
-            var sites = CitationFit.Sites(selected, all, read);
-            var docs = sites.Select(x => all.First(c => c.Decision.Id == x.Citation.Target).Decision.DocId).ToHashSet(StringComparer.Ordinal);
-            var candidates = all.Where(c => docs.Contains(c.Decision.DocId)).ToList();
-
-            if (s.InstallGpu)
-            {
-                string? failure;
-                try
-                {
-                    failure = await GpuProviders.InstallAsync(m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
-                {
-                    failure = ex.Message;
-                }
-
-                if (failure is not null)
-                    return Fail($"cite: --install-gpu: {failure}");
-            }
-
-            // Several models may rank the same citations; each embeds in turn and is released before the next loads.
-            var names = EmbedModels.ForEffort(s.Effort, GpuProviders.Registered.Count > 0);
-            var effort = s.Effort.ToString().ToLowerInvariant();
-            if (names.Count > 1 && s.CiteMargin is not null)
-                return Fail($"cite: --cite-margin sets one margin; --effort {effort} runs {names.Count} models, each with its own");
-            if (s.MinAgree > names.Count)
-                return Fail($"cite: --min-agree {s.MinAgree} is more than the {names.Count} model(s) --effort {effort} runs");
-
-            // Every model's texts are looked up before anything is embedded, so the model checks cover only what the
-            // cache lacks. The source stays in the key so vectors cached by earlier versions are reused.
-            const string source = "onnx";
-            var plans = new List<EmbedPlan>();
-            foreach (var name in names)
-            {
-                var catalogued = EmbedModels.Find(name)!;
-                var modelName = catalogued.Name;
-                var prefixes = EmbedModels.PrefixesFor(modelName);
-                List<string> texts = [.. candidates.Select(c => prefixes.Decision + c.Text), .. sites.Select(x => prefixes.Code + x.Snippet)];
-                var keys = texts.Select(t => AuditCache.EmbedKey(source, modelName, catalogued.CacheRevision, t)).ToList();
-                var cached = AuditCache.Usable(cache?.ReadVectors(keys) ?? new Dictionary<string, float[]>());
-                var textOf = new Dictionary<string, string>(StringComparer.Ordinal);
-                for (var i = 0; i < keys.Count; i++)
-                    textOf.TryAdd(keys[i], texts[i]);
-                var misses = AuditCache.Misses(keys, cached);
-                plans.Add(new EmbedPlan(modelName, catalogued, keys, cached, [.. misses.Select(k => (k, textOf[k]))], textOf));
-                embedReused += keys.Count(cached.ContainsKey);
-                embedComputed += keys.Count - keys.Count(cached.ContainsKey);
-            }
-
-            // A model whose every text is cached is neither checked nor loaded.
-            foreach (var plan in plans)
-            {
-                if (plan.Misses.Count == 0)
-                    continue;
-                var failure = await PrepareAsync(s, plan.Catalogued);
-                if (failure is not null)
-                    return Fail(failure);
-            }
-
-            var runs = new List<CiteAgreement.Run>();
-            foreach (var plan in plans)
-            {
-                var citeMargin = s.CiteMargin ?? plan.Catalogued.CiteMargin;
-                var label = names.Count > 1 ? $"cite: {plan.Model}" : "cite";
-                var computed = new Dictionary<string, float[]>(StringComparer.Ordinal);
-                var cachedUse = plan.Cached;
-                if (plan.Misses.Count == 0)
-                {
-                    Console.Error.WriteLine($"docket audit: cite: {candidates.Count} decisions and {sites.Count} citations with {plan.Model}, every embedding from the cache");
-                }
-                else
-                {
-                    var (embedder, failed) = Open(plan.Catalogued);
-                    if (embedder is null)
-                        return Fail(failed!);
-                    using var _ = embedder;
-
-                    var reused = plan.Keys.Count(plan.Cached.ContainsKey);
-                    Console.Error.WriteLine($"docket audit: cite: embedding {candidates.Count} decisions and {sites.Count} citations with {embedder.Model} ({embedder.Where})"
-                        + (reused > 0 ? $"; {reused} from the cache" : ""));
-                    try
-                    {
-                        var total = plan.Misses.Count;
-                        var shownTenth = 0;
-                        var gate = new Lock();
-                        void Progress(int done)
-                        {
-                            // One line per tenth of the work, so a slow run shows it is moving.
-                            lock (gate)
-                            {
-                                var tenth = done * 10 / total;
-                                if (tenth <= shownTenth)
-                                    return;
-                                shownTenth = tenth;
-                                Console.Error.WriteLine($"docket audit: {label}: embedded {done} of {total}");
-                            }
-                        }
-
-                        var vectors = await embedder.EmbedAsync([.. plan.Misses.Select(m => m.Text)], Progress, CancellationToken.None);
-                        var stored = plan.Misses.Select(m => m.Key).Zip(vectors).ToList();
-
-                        // A cached vector of another length than the embedder now produces is a miss too.
-                        cachedUse = AuditCache.Usable(plan.Cached, vectors[0].Length);
-                        var stray = plan.Cached.Keys.Where(k => !cachedUse.ContainsKey(k)).ToList();
-                        if (stray.Count > 0)
-                        {
-                            var again = await embedder.EmbedAsync([.. stray.Select(k => plan.TextOf[k])], null, CancellationToken.None);
-                            stored.AddRange(stray.Zip(again));
-                            embedComputed += plan.Keys.Count(stray.Contains);
-                            embedReused -= plan.Keys.Count(stray.Contains);
-                        }
-
-                        foreach (var (k, v) in stored)
-                        {
-                            computed[k] = v;
-                            cache?.WriteVector(k, v);
-                        }
-                    }
-                    catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
-                    {
-                        return Fail($"{label}: {ex.Message}");
-                    }
-                }
-
-                var vectorsAll = AuditCache.Assemble(plan.Keys, cachedUse, computed);
-                var decisionVectors = vectorsAll.Take(candidates.Count).ToList();
-                var siteVectors = vectorsAll.Skip(candidates.Count).ToList();
-                runs.Add(new CiteAgreement.Run(plan.Model, citeMargin, CitationFit.Score(sites, siteVectors, candidates, decisionVectors)));
-            }
-
-            var ranked = runs[0].Fits.Count;
-            var several = runs.Count > 1;
-            var allFlagged = CiteAgreement.Combine(runs, s.MinAgree);
-            var citeMatch = Reviews.Match(allFlagged, a => CiteFinding(a.Lead.Fit), entries.Where(e => e.Finding.Check == "cite"),
-                e => selectedPaths.Contains(e.Finding.Path));
-            stale.AddRange(citeMatch.Stale);
-            reviewedCount += citeMatch.Reviewed.Count;
-            var flagged = citeMatch.Open.ToList();
-            citeFlagged = flagged.Count;
-            var reviewedNote = citeMatch.Reviewed.Count > 0 ? $"; {citeMatch.Reviewed.Count} more already reviewed" : "";
-            var agreement = several
-                ? $" by at least {s.MinAgree} of {runs.Count} models (every flag: {string.Join(", ", CiteAgreement.Tally(runs).Select(t => $"{t.Citations} by {t.Votes}"))})"
-                : "";
-            if (client is null)
-            {
-                // No model to ask: the ranking is the finding, most votes and then strongest first.
-                foreach (var a in flagged)
-                {
-                    Console.WriteLine(several ? CiteAgreement.Render(a) : CitationFit.RenderFlag(a.Lead.Fit));
-                    reported.Add((a.Citation, CiteFinding(a.Lead.Fit)));
-                }
-
-                Console.WriteLine($"cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}{reviewedNote}");
-                return Done();
-            }
-
-            var (asked, verdicts) = await Judge("cite", flagged,
-                a => (Audit.CitationSystemPrompt, Audit.CitationUserPrompt(a.Lead.Fit, Audit.CodeWindow(Lines(a.Citation.Path), a.Citation.Line))),
-                Audit.ParseCitationVerdict,
-                Audit.IsCitationReply,
-                msg => new Audit.CitationVerdict(Audit.Follows.Unsure, 0, msg),
-                plan => Console.Error.WriteLine($"docket audit: cite: {flagged.Count} of {ranked} citations sit closer to another decision{agreement}; asking {s.Model} about {plan.Ask.Count}{FromCache(plan)}"));
-            citeAsked = asked.Count;
-
-            for (var i = 0; i < asked.Count; i++)
-            {
-                if (verdicts[i].Follows != Audit.Follows.Other)
-                    continue;
-                citeFindings++;
-                Console.WriteLine(Audit.RenderCitation(asked[i].Lead.Fit, verdicts[i]));
-                reported.Add((asked[i].Citation, CiteFinding(asked[i].Lead.Fit)));
-            }
-
-            Console.WriteLine(Count(verdicts.Select(v => v.Follows.ToString().ToLowerInvariant()),
-                $"cite: {citeAsked} of {citeFlagged} flagged citations asked about{reviewedNote}"));
-            Console.WriteLine();
-        }
-
-        // drift: one question per selected pair, with whatever budget cite left.
-        if (runDrift)
-        {
-            var driftMatch = Reviews.Match(Audit.Pairs(graph, selected, read), DriftFinding, entries.Where(e => e.Finding.Check == "drift"),
-                e => selectedPaths.Contains(e.Finding.Path));
-            stale.AddRange(driftMatch.Stale);
-            reviewedCount += driftMatch.Reviewed.Count;
-            var open = driftMatch.Open.ToList();
-            var (pairs, verdicts) = await Judge("drift", open,
-                p => (Audit.SystemPrompt, Audit.UserPrompt(p)),
-                Audit.ParseVerdict,
-                Audit.IsVerdictReply,
-                msg => new Audit.Verdict(Audit.Agreement.Unsure, 0, msg),
-                plan =>
-                {
-                    Console.Error.WriteLine($"docket audit: drift: asking {s.Model} about {plan.Ask.Count} of {open.Count} pair(s){FromCache(plan)}");
-                    if (plan.Skipped.Count > 0)
-                        Console.Error.WriteLine($"docket audit: drift: {plan.Skipped.Count} pair(s) skipped by --limit; narrow by path or --since, or pass --limit all");
-                });
-
-            for (var i = 0; i < pairs.Count; i++)
-            {
-                if (verdicts[i].Agreement != Audit.Agreement.Agrees)
-                    reported.Add((pairs[i].Citation, DriftFinding(pairs[i])));
-                if (s.DriftOnly && verdicts[i].Agreement == Audit.Agreement.Agrees)
-                    continue;
-                Console.WriteLine(Audit.Render(pairs[i], verdicts[i]));
-            }
-
-            var driftReviewed = driftMatch.Reviewed.Count > 0 ? $"; {driftMatch.Reviewed.Count} more already reviewed" : "";
-            Console.WriteLine(Count(verdicts.Select(v => v.Agreement.ToString().ToLowerInvariant()), $"drift: {pairs.Count} pairs asked about{driftReviewed}"));
-            Console.WriteLine();
-        }
-
-        if (client is not null)
-        {
-            var cost = usage.Sum(u => u.Cost);
-            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"{s.Model} (OpenRouter): {usage.Count} requests, {usage.Sum(u => u.PromptTokens)} prompt and {usage.Sum(u => u.CompletionTokens)} completion tokens; total cost ${cost:0.0000}"));
-        }
-
-        return Done();
-
-        int Done()
-        {
-            if (cache is null)
-            {
-                Console.Error.WriteLine("docket audit: cache: off (--no-cache)");
-            }
-            else
-            {
-                var replies = hosted ? $"; judge replies {repliesReused} reused, {repliesAsked} asked" : "";
-                Console.Error.WriteLine($"docket audit: cache: embeddings {embedReused} reused, {embedComputed} computed{replies}");
-                if (cache.Sweep() is > 0 and var swept)
-                    Console.Error.WriteLine($"docket audit: cache: removed {swept} entr{(swept == 1 ? "y" : "ies")} unused for {AuditCache.MaxAge.Days} days");
-            }
-
-            return Finish(s, entries, reviewedText, reported, stale, reviewedCount);
-        }
-
-        string FromCache(AuditCache.AskPlan plan) => plan.Cached.Count > 0 ? $", {plan.Cached.Count} more from the cache" : "";
-
-        // Asks the model about the items the cache cannot answer, within the budget, and keeps each readable reply.
-        // Returns the items answered, in order, with their verdicts.
-        async Task<(IReadOnlyList<TItem> Items, IReadOnlyList<TVerdict> Verdicts)> Judge<TItem, TVerdict>(
-            string check,
-            IReadOnlyList<TItem> items,
-            Func<TItem, (string System, string User)> prompt,
-            Func<string, TVerdict> parse,
-            Func<string, bool> keep,
-            Func<string, TVerdict> failed,
-            Action<AuditCache.AskPlan> announce)
-        {
-            var prompts = items.Select(prompt).ToList();
-            var keys = prompts.Select(p => AuditCache.VerdictKey(check, s.Model, p.System, p.User)).ToList();
-            var cached = (cache?.ReadReplies(keys) ?? new Dictionary<string, string>()).Where(e => keep(e.Value)).ToDictionary(StringComparer.Ordinal);
-            var plan = AuditCache.PlanAsks(keys, cached.ContainsKey, budget);
-            budget -= plan.Ask.Count;
-            repliesReused += plan.Cached.Count;
-            repliesAsked += plan.Ask.Count;
-            announce(plan);
-
-            var replies = await Ask(client!, [.. plan.Ask.Select(i => prompts[i])], usage);
-            var answered = new Dictionary<int, TVerdict>();
-            foreach (var i in plan.Cached)
-                answered[i] = parse(cached[keys[i]]);
-            for (var a = 0; a < plan.Ask.Count; a++)
-            {
-                var (reply, error) = replies[a];
-                var i = plan.Ask[a];
-                answered[i] = reply is null ? failed(error!) : parse(reply);
-                if (reply is not null && keep(reply))
-                    cache?.WriteReply(keys[i], reply);
-            }
-
-            var order = plan.Answered;
-            return ([.. order.Select(i => items[i])], [.. order.Select(i => answered[i])]);
-        }
-
-        Reviews.Finding CiteFinding(CitationFit.Fit f) => new(
-            "cite", f.Citation.Path, f.Cited.Decision.Id, f.BestSibling!.Decision.Id,
-            Reviews.CodeHash(Lines(f.Citation.Path), f.Citation.Line, CitationFit.Before, CitationFit.After),
-            Reviews.TextHash(f.Cited.Text), Reviews.TextHash(f.BestSibling.Text));
-
-        Reviews.Finding DriftFinding(Audit.Pair p) => new(
-            "drift", p.Citation.Path, p.Decision.Id, null,
-            Reviews.CodeHash(Lines(p.Citation.Path), p.Citation.Line, Audit.Before, Audit.After),
-            Reviews.TextHash(p.DecisionText), null);
-    }
-
-    /// <summary>
-    /// Checks a catalogued onnx model against its pinned hashes, fetching what is missing with <c>--download-model</c>.
-    /// Every model is checked before any embeds, so a missing second model fails the run before the first one's work.
-    /// </summary>
-    private static async Task<string?> PrepareAsync(Settings s, EmbedModels.Model model)
-    {
-        IReadOnlyList<EmbedModels.File> unverified;
-        try
-        {
-            unverified = await ModelCache.UnverifiedAsync(model, CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return $"cite: {model.Name} could not be read: {ex.Message}";
-        }
-
-        if (unverified.Count == 0)
-            return null;
-        if (!s.DownloadModel)
-            return $"cite: {model.Name} is missing from {ModelCache.Directory(model)} or does not match its pinned hashes; pass --download-model to fetch it ({unverified.Sum(f => f.Size) / 1_000_000.0:0.0} MB from huggingface.co, {model.License} licence)";
-        try
-        {
-            await ModelCache.DownloadAsync(model, unverified, m => Console.Error.WriteLine($"docket audit: cite: {m}"), CancellationToken.None);
-            return null;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException)
-        {
-            return $"cite: download of {model.Name} failed: {ex.Message}";
-        }
-    }
-
-    /// <summary>One embedding model's texts: their cache keys in order (decisions, then citations), the vectors the cache
-    /// held, and the texts it lacked, each once.</summary>
-    private sealed record EmbedPlan(
-        string Model,
-        EmbedModels.Model Catalogued,
-        IReadOnlyList<string> Keys,
-        IReadOnlyDictionary<string, float[]> Cached,
-        IReadOnlyList<(string Key, string Text)> Misses,
-        IReadOnlyDictionary<string, string> TextOf);
-
-    /// <summary>Opens a prepared onnx model, or says why it cannot.</summary>
-    private static (OnnxEmbedder? Embedder, string? Failure) Open(EmbedModels.Model model)
-    {
-        try
-        {
-            return (OnnxEmbedder.Open(model), null);
-        }
-        catch (Exception ex) when (ex is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or InvalidOperationException)
-        {
-            return (null, $"cite: {model.Name} did not load: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Reports the reviewed file's state, then applies <c>--review</c> and <c>--prune</c>. Writes the file only when one
-    /// of them changes it. A <c>--review</c> target that names no finding this run reported fails the run unwritten.
-    /// </summary>
-    private static int Finish(
-        Settings s,
-        IReadOnlyList<Reviews.Entry> entries,
-        string? previous,
-        IReadOnlyList<(Citation Citation, Reviews.Finding Finding)> reported,
-        IReadOnlyList<Reviews.Entry> stale,
-        int reviewedCount)
-    {
-        if (s.ReviewedFile is null)
-            return 0;
-
-        var (targets, missing) = Reviews.Targets([.. reported.Select(r => ($"{r.Citation.Path}:{r.Citation.Line}", r.Finding))], s.Review ?? []);
-        if (missing is not null)
-            return Fail($"--review {missing}: this run reported no finding there");
-
-        var added = targets.Select(f => new Reviews.Entry(f, s.By)).ToList();
-        var pruned = s.Prune ? stale.ToHashSet(ReferenceEqualityComparer.Instance) : [];
-        if (reviewedCount > 0)
-            Console.Error.WriteLine($"docket audit: {reviewedCount} finding(s) already reviewed in {s.ReviewedName}");
-        if (stale.Count > 0 && !s.Prune)
-            Console.Error.WriteLine($"docket audit: {stale.Count} entr{(stale.Count == 1 ? "y" : "ies")} in {s.ReviewedName} no longer match{(stale.Count == 1 ? "es" : "")} a finding; --prune removes {(stale.Count == 1 ? "it" : "them")}");
-
-        if (added.Count == 0 && pruned.Count == 0)
-            return 0;
-
-        var kept = entries.Where(e => !pruned.Contains(e)).Concat(added).ToList();
-        var notes = s.Note is null ? null : added.Select(e => e.Line).Distinct().ToDictionary(l => l, _ => s.Note, StringComparer.Ordinal);
-        File.WriteAllText(s.ReviewedFile, Reviews.Render(previous, kept, notes));
-        Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {added.Count} review(s) recorded, {pruned.Count} stale entr{(pruned.Count == 1 ? "y" : "ies")} removed");
         return 0;
     }
 
-    /// <summary>Each prompt's reply, or why the request failed.</summary>
-    private static async Task<(string? Reply, string? Error)[]> Ask(OpenRouter client, IReadOnlyList<(string System, string User)> prompts, List<Usage> usage)
+    private static int RecordReviews(
+        Settings s,
+        Worklist.Plan plan,
+        IReadOnlyList<Worklist.Site> inView,
+        IReadOnlyList<Reviews.Entry> entries,
+        string? previous,
+        IReadOnlyList<Reviews.Entry> pruned)
     {
-        var replies = new (string?, string?)[prompts.Count];
-        var used = new Usage[prompts.Count];
-        await Parallel.ForAsync(0, prompts.Count, new ParallelOptions { MaxDegreeOfParallelism = Parallelism }, async (i, ct) =>
+        var (targets, missing) = Worklist.Targets(plan, inView, s.Review);
+        if (missing is not null)
+            return Fail($"--review {missing}: no citation of a live decision there");
+
+        // The entry names the commit that was read, so nothing but the reviewed file may differ from it.
+        string rev;
+        try
+        {
+            var changes = RepoFiles.Run(s.Repo, ["status", "--porcelain", "--untracked-files=all", "--", ":/", $":(exclude,literal){s.ReviewedName}"]);
+            if (changes.Length > 0)
+                return Fail("--review: the tree has uncommitted changes; commit them first, so the entry names what was read");
+            rev = RepoFiles.Run(s.Repo, ["rev-parse", "--verify", "HEAD^{commit}"]).Trim();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Fail($"--review: {ex.Message}");
+        }
+
+        var (add, remove) = Worklist.Record(plan, targets, s.Verdict, rev, s.By);
+        if (add.Count > 0 || remove.Count > 0 || pruned.Count > 0)
+            Write(s, entries, previous, add, [.. remove, .. pruned]);
+        Console.Error.WriteLine($"docket audit: {s.ReviewedName}: {add.Count} review(s) recorded as {s.Verdict}");
+        return 0;
+    }
+
+    private static void Write(
+        Settings s,
+        IReadOnlyList<Reviews.Entry> entries,
+        string? previous,
+        IReadOnlyList<Reviews.Entry> add,
+        IReadOnlyList<Reviews.Entry> remove)
+    {
+        var gone = remove.ToHashSet<Reviews.Entry>(ReferenceEqualityComparer.Instance);
+        var kept = entries.Where(e => !gone.Contains(e)).Concat(add).ToList();
+        var notes = s.Note is null ? null : add.Select(e => e.Line).Distinct().ToDictionary(l => l, _ => s.Note, StringComparer.Ordinal);
+        // A replaced entry's note goes with it, even when the new line is the same.
+        var comments = notes is null ? previous : Reviews.WithoutNotes(previous, notes.Keys);
+        File.WriteAllText(s.ReviewedFile!, Reviews.Render(comments, kept, notes));
+    }
+
+    private static Worklist.Row RowFor(
+        Settings s,
+        Worklist.Listed item,
+        IReadOnlyList<Worklist.Site> sites,
+        IReadOnlyDictionary<string, string> notes,
+        History git,
+        Func<string, string> read)
+    {
+        var site = item.Site;
+        var shared = sites.Count(x => x.Path == site.Path && x.Line == site.Line) > 1;
+        var target = shared ? $"{site.Target}@{site.Decision}" : site.Target;
+        var repo = s.NamedRepo ? $" --repo {Quote(s.Repo)}" : "";
+        var row = new Worklist.Row(item, $"docket audit{repo} --review {Quote(target)} --verdict complies --by <name> --note \"<why>\"");
+        if (item.Previous is { } previous)
+            row = row with { Note = notes.GetValueOrDefault(previous.Line) };
+
+        // The entry's commit says what moved since it was read; --since covers a citation nobody has read.
+        var from = item.Previous?.Rev ?? s.Since;
+        if (from is null)
+            return row;
+        var section = site.Pair.DecisionText;
+        if (item.Previous is not null && !git.Has(from))
+            return row with { Unreachable = true, Code = site.Pair.Code, Section = section };
+
+        var code = read(site.Path).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', '\r');
+        var total = code.Length - (code[^1].Length == 0 ? 1 : 0);
+        var codeDiff = item.Previous is null || item.CodeChanged
+            ? git.Diff(from, site.Path, Math.Max(1, site.Line - Audit.Before), Math.Min(total, site.Line + Audit.After), total)
+            : null;
+        var heading = site.Pair.HeadingLine;
+        var decisionDiff = item.Previous is null || item.DecisionChanged
+            ? git.Diff(from, site.Pair.DocPath, heading, heading + section.Split('\n').Length - 1, int.MaxValue)
+            : null;
+        return row with
+        {
+            DiffFrom = from,
+            CodeDiff = codeDiff,
+            DecisionDiff = decisionDiff,
+            // Something changed that git cannot show against that commit: show it whole.
+            Code = item.CodeChanged && codeDiff is null ? site.Pair.Code : null,
+            Section = item.DecisionChanged && decisionDiff is null ? section : null,
+        };
+    }
+
+    /// <summary>Git, asked once per commit and file.</summary>
+    private sealed class History(string repo)
+    {
+        private readonly Dictionary<string, bool> _commits = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string, string), string?> _diffs = [];
+
+        public bool Has(string rev)
+        {
+            if (!_commits.TryGetValue(rev, out var has))
+                _commits[rev] = has = Try(["cat-file", "-e", $"{rev}^{{commit}}"]) is not null;
+            return has;
+        }
+
+        /// <summary>The hunks since <paramref name="rev"/> within the lines given, or null when there are none to show:
+        /// nothing changed there, or the file was not at that path then.</summary>
+        public string? Diff(string rev, string path, int from, int to, int total)
+        {
+            if (!_diffs.TryGetValue((rev, path), out var diff))
+            {
+                _diffs[(rev, path)] = diff = Try(["cat-file", "-e", $"{rev}:./{path}"]) is null
+                    ? null
+                    : Try(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", rev, "--", $":(literal){path}"]);
+            }
+
+            var hunks = diff is null ? "" : Worklist.Hunks(diff, from, to, total);
+            return hunks.Length == 0 ? null : hunks;
+        }
+
+        private string? Try(string[] args)
         {
             try
             {
-                var (reply, u) = await client.CompleteAsync(prompts[i].System, prompts[i].User, ct);
-                replies[i] = (reply, null);
-                used[i] = u;
+                return RepoFiles.Run(repo, args);
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+            catch (InvalidOperationException)
             {
-                replies[i] = (null, $"request failed: {ex.Message}");
-                used[i] = new Usage(0, 0, 0);
+                return null;
             }
-        });
-        usage.AddRange(used);
-        return replies;
+        }
     }
 
-    /// <summary>A summary line: the label, then how many answers fell in each bucket.</summary>
-    private static string Count(IEnumerable<string> answers, string label)
+    private static string Quote(string value) => value.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '&' or ';' or '(' or ')')
+        ? $"'{value.Replace("'", "'\\''", StringComparison.Ordinal)}'"
+        : value;
+
+    private static string Instructions()
     {
-        var groups = answers.GroupBy(a => a).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}");
-        var parts = string.Join(", ", groups);
-        return parts.Length == 0 ? label : $"{label}: {parts}";
+        using var stream = typeof(AuditCommand).Assembly.GetManifestResourceStream("WorklistInstructions.txt")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private static int Fail(string message)

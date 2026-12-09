@@ -8,6 +8,9 @@ relations:
 
 # Prose drift audit
 
+The embedding check and the hosted judge built from this survey did not work well and were removed. What `docket audit`
+does now is in [[audit-reviews]].
+
 ## Problem
 
 docket checks references. A link must resolve, a decision may not be renumbered, and a citation of a superseded
