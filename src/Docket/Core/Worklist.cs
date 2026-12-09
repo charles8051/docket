@@ -113,16 +113,17 @@ public static partial class Worklist
 
     /// <summary>
     /// The sites <c>--review</c> names among <paramref name="selected"/>. <c>all</c> takes the open ones only, so it never
-    /// overwrites a recorded violation. A target is <c>path:line</c>, with <c>@decision</c> to take one of several
+    /// overwrites a recorded violation, and only the first <paramref name="limit"/>, which are the ones a list shows. A target is <c>path:line</c>, with <c>@decision</c> to take one of several
     /// decisions cited on that line. <c>Missing</c> is the first target that names no site.
     /// </summary>
-    public static (IReadOnlyList<Site> Targets, string? Missing) Targets(Plan plan, IReadOnlyList<Site> selected, IReadOnlyList<string> review)
+    public static (IReadOnlyList<Site> Targets, string? Missing) Targets(Plan plan, IReadOnlyList<Site> selected, IReadOnlyList<string> review, int limit = int.MaxValue)
     {
         var open = plan.Open.Select(o => o.Site).ToHashSet();
+        var batch = selected.Where(open.Contains).Take(limit).ToHashSet();
         var targets = new HashSet<Site>();
         foreach (var target in review)
         {
-            var named = selected.Where(s => target == "all" ? open.Contains(s) : s.Target == target || $"{s.Target}@{s.Decision}" == target).ToList();
+            var named = selected.Where(s => target == "all" ? batch.Contains(s) : s.Target == target || $"{s.Target}@{s.Decision}" == target).ToList();
             if (named.Count == 0 && target != "all")
                 return ([], target);
             targets.UnionWith(named);
@@ -183,13 +184,14 @@ public static partial class Worklist
     }
 
     /// <summary>What the reader is shown of one open citation.</summary>
+    /// <param name="Target">What <c>--review</c> takes to record this citation.</param>
     /// <param name="Note">The previous entry's note.</param>
     /// <param name="Unreachable">The previous entry's commit is not in the repository.</param>
     /// <param name="Code">The whole window, when no diff of the code can be shown.</param>
     /// <param name="Section">The whole decision section, when no diff of it can be shown.</param>
     public sealed record Row(
         Listed Item,
-        string Command,
+        string Target,
         string? Note = null,
         bool Unreachable = false,
         string? DiffFrom = null,
@@ -201,12 +203,13 @@ public static partial class Worklist
     /// <summary>A known citation and its entry's note.</summary>
     public sealed record KnownRow(Judged Judged, string? Note);
 
-    /// <summary>The counts the summary reports.</summary>
-    public sealed record Counts(int Listed, int Known, int Reviewed, int Stale);
+    /// <summary>The counts the summary reports. <paramref name="Shown"/> is how many of the listed citations got a row.</summary>
+    public sealed record Counts(int Listed, int Shown, int Known, int Reviewed, int Stale);
 
-    public static string RenderText(string instructions, IReadOnlyList<Row> rows, IReadOnlyList<KnownRow> known, Counts counts)
+    /// <param name="command">How to record a row, with <c>&lt;target&gt;</c> where the row's target goes.</param>
+    public static string RenderText(string instructions, string command, IReadOnlyList<Row> rows, IReadOnlyList<KnownRow> known, Counts counts)
     {
-        var sb = new StringBuilder(Normalize(instructions)).Append('\n');
+        var sb = new StringBuilder(Normalize(instructions)).Append("\n\nrecord with: ").Append(command).Append('\n');
         string? decision = null;
         foreach (var row in rows)
         {
@@ -217,7 +220,7 @@ public static partial class Worklist
                 sb.Append('\n').Append($"{decision} \"{site.Pair.Decision.Title}\"  {site.Pair.DocPath}  decision={site.Finding.DecisionHash}\n");
             }
 
-            sb.Append($"  {site.Target}  {row.Item.Why}\n");
+            sb.Append($"  {Quote(row.Target)}  {row.Item.Why}\n");
             if (row.Item.Previous is { } previous)
             {
                 sb.Append($"    previous: {Review(previous)}{(row.Unreachable ? " (rev is unreachable)" : "")}\n");
@@ -228,7 +231,6 @@ public static partial class Worklist
             Block(sb, $"decision diff since {Short(row.DiffFrom)}", row.DecisionDiff);
             Block(sb, "code", row.Code);
             Block(sb, "decision", row.Section);
-            sb.Append($"    {row.Command}\n");
         }
 
         if (known.Count > 0)
@@ -241,7 +243,10 @@ public static partial class Worklist
             }
         }
 
-        return sb.Append($"\nworklist: {counts.Listed} listed, {counts.Known} known, {counts.Reviewed} reviewed, {counts.Stale} stale\n").ToString();
+        sb.Append($"\nworklist: {counts.Listed} listed, {counts.Known} known, {counts.Reviewed} reviewed, {counts.Stale} stale\n");
+        if (counts.Shown < counts.Listed)
+            sb.Append($"showing {counts.Shown}; {counts.Listed - counts.Shown} more. Record these and run again, or narrow with --decision or a path, or pass --limit all\n");
+        return sb.ToString();
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -251,9 +256,9 @@ public static partial class Worklist
     };
 
     /// <summary>JSON lines: the instructions, one per open citation, one per known one, then the counts.</summary>
-    public static string RenderJson(string instructions, IReadOnlyList<Row> rows, IReadOnlyList<KnownRow> known, Counts counts)
+    public static string RenderJson(string instructions, string command, IReadOnlyList<Row> rows, IReadOnlyList<KnownRow> known, Counts counts)
     {
-        var lines = new List<object> { new { instructions = Normalize(instructions) } };
+        var lines = new List<object> { new { instructions = Normalize(instructions), review = command } };
         lines.AddRange(rows.Select(row => (object)new
         {
             decision = row.Item.Site.Decision,
@@ -261,6 +266,7 @@ public static partial class Worklist
             decisionHash = row.Item.Site.Finding.DecisionHash,
             path = row.Item.Site.Path,
             line = row.Item.Site.Line,
+            target = row.Target,
             why = row.Item.Why,
             previous = row.Item.Previous is { } p
                 ? new { verdict = p.Verdict, note = row.Note, by = p.By, rev = p.Rev, unreachable = row.Unreachable }
@@ -270,7 +276,6 @@ public static partial class Worklist
             decisionDiff = row.DecisionDiff,
             code = row.Code,
             section = row.Section,
-            review = row.Command,
         }));
         lines.AddRange(known.Select(k => (object)new
         {
@@ -286,6 +291,11 @@ public static partial class Worklist
         lines.Add(new { summary = counts });
         return string.Concat(lines.Select(l => JsonSerializer.Serialize(l, Json) + "\n"));
     }
+
+    /// <summary><paramref name="value"/> as one shell argument, quoted only when it needs to be.</summary>
+    public static string Quote(string value) => value.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '&' or ';' or '(' or ')')
+        ? $"'{value.Replace("'", "'\\''", StringComparison.Ordinal)}'"
+        : value;
 
     private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 

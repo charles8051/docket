@@ -43,7 +43,7 @@ public sealed class WorklistCliTests : IDisposable
         first.Exit.Should().Be(0, first.Err);
         first.Out.Should().StartWith("How to work this list:")
             .And.Contain("src/Pay.cs:1  new")
-            .And.Contain("docket audit --review src/Wait.cs:1 --verdict complies")
+            .And.Contain("record with: docket audit --review <target> --verdict <verdict>")
             .And.Contain("worklist: 2 listed, 0 known, 0 reviewed, 0 stale");
 
         Docket("audit", "--review", "all", "--by", "agent").Exit.Should().Be(0);
@@ -144,7 +144,7 @@ public sealed class WorklistCliTests : IDisposable
     }
 
     [Fact]
-    public void Json_opens_with_the_instructions_and_gives_each_row_its_command()
+    public void Json_opens_with_the_instructions_and_gives_each_row_its_target()
     {
         var run = Docket("audit", "--format", "json");
 
@@ -152,7 +152,8 @@ public sealed class WorklistCliTests : IDisposable
         lines.Should().HaveCount(4);
         lines[0].GetProperty("instructions").GetString().Should().StartWith("How to work this list:");
         lines[1].GetProperty("why").GetString().Should().Be("new");
-        lines[1].GetProperty("review").GetString().Should().Contain("--review src/Pay.cs:1");
+        lines[0].GetProperty("review").GetString().Should().Contain("--review <target>");
+        lines[1].GetProperty("target").GetString().Should().Be("src/Pay.cs:1");
         lines[3].GetProperty("summary").GetProperty("listed").GetInt32().Should().Be(2);
     }
 
@@ -178,6 +179,51 @@ public sealed class WorklistCliTests : IDisposable
             Docket("audit", "--review", target, "--verdict", "unsure").Exit.Should().Be(0);
             Commit();
         }
+    }
+
+    [Fact]
+    public void A_target_with_a_space_is_quoted_in_text_and_raw_in_json()
+    {
+        Write("src/Re try.cs", Pay);
+        Commit();
+
+        Docket("audit").Out.Should().Contain("'src/Re try.cs:1'  new");
+        var row = Docket("audit", "--format", "json", "src/Re try.cs").Out.Split('\n')[1];
+        var target = JsonDocument.Parse(row).RootElement.GetProperty("target").GetString()!;
+
+        target.Should().Be("src/Re try.cs:1");
+        Docket("audit", "--review", target).Exit.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_limit_cuts_the_list_and_review_all_records_only_what_was_shown()
+    {
+        var run = Docket("audit", "--limit", "1");
+        run.Out.Should().Contain("src/Pay.cs:1  new").And.NotContain("src/Wait.cs:1  ")
+            .And.Contain("worklist: 2 listed").And.Contain("showing 1; 1 more");
+
+        Docket("audit", "--limit", "1", "--review", "all").Err.Should().Contain("1 review(s) recorded as complies; 1 still listed");
+
+        Docket("audit").Out.Should().Contain("src/Wait.cs:1  new").And.Contain("worklist: 1 listed").And.NotContain("showing ");
+    }
+
+    [Fact]
+    public void A_decision_narrows_the_list_and_an_unknown_one_exits_2()
+    {
+        Docket("audit", "--decision", "pay-adr/D2").Out.Should().Contain("src/Wait.cs:1  new").And.Contain("worklist: 1 listed");
+        Docket("audit", "--decision", "pay-adr/D9").Exit.Should().Be(2);
+    }
+
+    [Fact]
+    public void Pruning_one_decision_leaves_the_entries_of_others()
+    {
+        Docket("audit", "--review", "all").Exit.Should().Be(0);
+        Write("src/Pay.cs", Pay.Replace("retry(3)", "retry(5)"));
+        Write("src/Wait.cs", Wait.Replace("wait(60)", "wait(90)"));
+
+        Docket("audit", "--decision", "pay-adr/D2", "--prune").Out.Should().Contain("1 stale");
+
+        Docket("audit").Out.Should().Contain("src/Pay.cs:1  code changed").And.Contain("src/Wait.cs:1  new");
     }
 
     [Fact]

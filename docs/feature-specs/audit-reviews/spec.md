@@ -28,9 +28,13 @@ A site is one citation of a live decision.
 - A covered `complies` site is counted as reviewed and not shown.
 - An entry that covers no site is **stale**.
 
-Rows are grouped by decision. Paths narrow the list, and `--since <rev>` narrows it to citations whose source file or
-decision doc changed. Matching always covers every site, so narrowing never makes an entry look stale. The command
-needs `citations` in `.docket.json`.
+Rows are grouped by decision. Paths narrow the list, `--since <rev>` narrows it to citations whose source file or
+decision doc changed, and `--decision <id>` to citations of that decision. An id that names no decision exits 2.
+Matching always covers every site, so narrowing never makes an entry look stale. The command needs `citations` in
+`.docket.json`.
+
+A run shows the first 50 listed sites. `--limit <n>` changes that and `--limit all` removes it. The summary counts
+every listed site and says how many were not shown. Known sites are not cut.
 
 ### The reviewed file
 
@@ -69,16 +73,16 @@ hunks since `--since`, when given.
 
 ### Output
 
-The output opens with how to work the list, from `src/Docket/WorklistInstructions.txt`, built into docket. Each row
-prints its own `--review` command. A summary counts listed, known, reviewed and stale. `--format json` writes JSON
-lines: `{"instructions": ...}`, one object per listed site, one per known site with `"known": true`, then
-`{"summary": ...}`. The exit code is 0, or 2 on a usage or environment failure.
+The output opens with how to work the list, from `src/Docket/WorklistInstructions.txt`, built into docket, and one
+`--review` command with `<target>` in it. Each row starts with its target. A summary counts listed, known, reviewed
+and stale. `--format json` writes JSON lines: `{"instructions": ..., "review": ...}`, one object per shown site with
+its `target`, one per known site with `"known": true`, then `{"summary": ...}`. The exit code is 0, or 2 on a usage or environment failure.
 
 ### Recording
 
 `--review <path:line> --verdict <v>` records an entry for each decision cited on that line. The verdict defaults to
-`complies`. `<path:line>@<decision>` records one of several. `--review all` records the listed sites only, so it never
-overwrites a known violation. Recording again replaces the site's entry and its note. `--note <why>` writes the reason
+`complies`. `<path:line>@<decision>` records one of several. `--review all` records the listed sites the same options
+would show, so it never records a site past the limit or overwrites a known violation. Recording again replaces the site's entry and its note. `--note <why>` writes the reason
 above each entry and `--by <name>` names the reviewer (default `human`).
 
 Recording is refused when the tree has uncommitted changes other than the reviewed file, so `rev` names what was read.
