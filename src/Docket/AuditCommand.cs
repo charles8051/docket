@@ -75,7 +75,7 @@ internal static class AuditCommand
         {
             // A pair is touched when its source file changed or the doc holding its decision changed.
             var now = files.Where(f => options.IsCited(f) || DocketRun.IsMarkdown(f)).ToDictionary(f => f, read, StringComparer.Ordinal);
-            var atBase = baseFiles.ToDictionary(f => f, readBase, StringComparer.Ordinal);
+            var atBase = baseFiles.Where(f => options.IsCited(f) || DocketRun.IsMarkdown(f)).ToDictionary(f => f, readBase, StringComparer.Ordinal);
             var changed = Delta.ChangedSources(now, atBase);
             var docPaths = graph.Docs.ToDictionary(d => d.Id, d => d.Path, StringComparer.Ordinal);
             var docOf = graph.Decisions.ToDictionary(d => d.Id, d => docPaths.GetValueOrDefault(d.DocId), StringComparer.Ordinal);

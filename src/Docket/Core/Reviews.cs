@@ -12,11 +12,15 @@ namespace Docket.Core;
 /// </summary>
 public static partial class Reviews
 {
-    /// <summary>One audit finding: a <c>cite</c> flag or a <c>drift</c> pair, with what it was judged on.</summary>
-    /// <param name="Sibling">For <c>cite</c>, the decision the citation lost to; null for <c>drift</c>.</param>
+    /// <summary>What a reader may record about one citation's site.</summary>
+    public static readonly IReadOnlyList<string> Verdicts = ["complies", "violates", "unsure"];
+
+    /// <summary>One thing that was read: a <c>cite</c> flag, a <c>drift</c> pair or a <c>site</c> from the worklist, with
+    /// what it was judged on.</summary>
+    /// <param name="Sibling">For <c>cite</c>, the decision the citation lost to; otherwise null.</param>
     /// <param name="Code">Hash of the code window the check reads.</param>
     /// <param name="DecisionHash">Hash of the cited decision's text.</param>
-    /// <param name="SiblingHash">Hash of the sibling's text; null for <c>drift</c>.</param>
+    /// <param name="SiblingHash">Hash of the sibling's text; null unless <c>cite</c>.</param>
     public sealed record Finding(
         string Check,
         string Path,
@@ -38,10 +42,14 @@ public static partial class Reviews
         }
     }
 
-    /// <summary>A recorded review: the finding and who decided it stands.</summary>
-    public sealed record Entry(Finding Finding, string By)
+    /// <summary>A recorded review: the finding and who read it.</summary>
+    /// <param name="Verdict">For <c>site</c>, one of <see cref="Verdicts"/>; otherwise null.</param>
+    /// <param name="Rev">For <c>site</c>, the commit the reviewer read; otherwise null. It does not affect matching.</param>
+    public sealed record Entry(Finding Finding, string By, string? Verdict = null, string? Rev = null)
     {
-        public string Line => $"{Finding.Key} by={Escape(By)}";
+        public string Line => Verdict is null
+            ? $"{Finding.Key} by={Escape(By)}"
+            : $"{Finding.Key} verdict={Verdict} rev={Rev} by={Escape(By)}";
     }
 
     /// <summary>What matching found.</summary>
@@ -159,7 +167,7 @@ public static partial class Reviews
         if (tokens.Length < 2)
             return null;
         var parts = tokens[0].Split("::");
-        if (parts.Length is not (3 or 4) || parts[0] is not ("cite" or "drift") || (parts[0] == "cite") != (parts.Length == 4))
+        if (parts.Length is not (3 or 4) || parts[0] is not ("cite" or "drift" or "site") || (parts[0] == "cite") != (parts.Length == 4))
             return null;
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -171,31 +179,89 @@ public static partial class Reviews
         }
 
         var cite = parts[0] == "cite";
-        string[] expected = cite ? ["code", "decision", "other", "by"] : ["code", "decision", "by"];
+        var site = parts[0] == "site";
+        string[] expected = cite ? ["code", "decision", "other", "by"] : site ? ["code", "decision", "verdict", "rev", "by"] : ["code", "decision", "by"];
         if (fields.Count != expected.Length || expected.Any(k => !fields.ContainsKey(k)))
             return null;
         if (!IsHash(fields["code"]) || !IsHash(fields["decision"]) || (cite && !IsHash(fields["other"])))
+            return null;
+        // The rev is passed to git, so only a commit id is accepted.
+        if (site && (!Verdicts.Contains(fields["verdict"]) || !IsCommit(fields["rev"])))
             return null;
         if (Unescape(parts[1]) is not { Length: > 0 } path || Unescape(fields["by"]) is not { Length: > 0 } by)
             return null;
 
         var finding = new Finding(parts[0], path, parts[2], cite ? parts[3] : null, fields["code"], fields["decision"], cite ? fields["other"] : null);
-        return new Entry(finding, by);
+        return new Entry(finding, by, site ? fields["verdict"] : null, site ? fields["rev"] : null);
     }
 
     /// <summary>
     /// The reviewed file for <paramref name="entries"/>, keeping the notes in <paramref name="previous"/>. A run of
     /// <c>#</c> lines directly above an entry is that entry's note and moves with it; it goes when the entry goes.
     /// Comments before the first entry, set off by a blank line, stay at the top. <paramref name="notes"/> gives new
-    /// entries their notes, keyed by <see cref="Entry.Line"/>.
+    /// entries their notes, keyed by <see cref="Entry.Line"/>. Entries are written by check, path, then decision, so
+    /// reviews of different sites change different lines.
     /// </summary>
     public static string Render(string? previous, IEnumerable<Entry> entries, IReadOnlyDictionary<string, string>? notes = null)
+    {
+        var (preamble, kept) = ReadComments(previous);
+
+        var sb = new StringBuilder(Header);
+        if (preamble.Count > 0)
+            sb.Append(string.Concat(preamble.Select(l => l + "\n"))).Append('\n');
+        var ordered = entries
+            .OrderBy(e => e.Finding.Check, StringComparer.Ordinal)
+            .ThenBy(e => e.Finding.Path, StringComparer.Ordinal)
+            .ThenBy(e => e.Finding.Decision, StringComparer.Ordinal)
+            .ThenBy(e => e.Line, StringComparer.Ordinal);
+        foreach (var line in ordered.Select(e => e.Line))
+        {
+            if (kept.TryGetValue(line, out var queue) && queue.TryDequeue(out var note))
+                sb.Append(string.Concat(note.Select(l => l + "\n")));
+            else if (notes is not null && notes.TryGetValue(line, out var fresh) && fresh.Trim().Length > 0)
+                sb.Append(string.Concat(fresh.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(l => $"# {l.Trim()}".TrimEnd() + "\n")));
+            sb.Append(line).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>The note above each entry that has one, keyed by the entry's line, without the <c>#</c>.</summary>
+    public static IReadOnlyDictionary<string, string> Notes(string? text) =>
+        ReadComments(text).Kept
+            .Select(e => (e.Key, Note: string.Join('\n', e.Value.SelectMany(n => n).Select(l => l.TrimStart('#').Trim()).Distinct()).Trim()))
+            .Where(e => e.Note.Length > 0)
+            .ToDictionary(e => e.Key, e => e.Note, StringComparer.Ordinal);
+
+    /// <summary><paramref name="text"/> without the comment lines above any of <paramref name="lines"/>.</summary>
+    public static string? WithoutNotes(string? text, IEnumerable<string> lines)
+    {
+        if (text is null)
+            return null;
+        var drop = lines.ToHashSet(StringComparer.Ordinal);
+        var kept = new List<string>();
+        foreach (var line in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            if (drop.Contains(line.Trim()))
+            {
+                while (kept.Count > 0 && kept[^1].TrimStart().StartsWith('#') && !HeaderLines.Contains(kept[^1].Trim()))
+                    kept.RemoveAt(kept.Count - 1);
+            }
+
+            kept.Add(line);
+        }
+
+        return string.Join('\n', kept);
+    }
+
+    /// <summary>The comments of a reviewed file: those above the first blank line, and each entry line's own.</summary>
+    private static (List<string> Preamble, Dictionary<string, Queue<List<string>>> Kept) ReadComments(string? text)
     {
         var preamble = new List<string>();
         var kept = new Dictionary<string, Queue<List<string>>>(StringComparer.Ordinal);
         var pending = new List<string>();
         var seenEntry = false;
-        foreach (var raw in (previous ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        foreach (var raw in (text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
         {
             var line = raw.Trim();
             if (line.StartsWith('#'))
@@ -219,20 +285,11 @@ public static partial class Reviews
             }
         }
 
-        var sb = new StringBuilder(Header);
-        if (preamble.Count > 0)
-            sb.Append(string.Concat(preamble.Select(l => l + "\n"))).Append('\n');
-        foreach (var line in entries.Select(e => e.Line).Order(StringComparer.Ordinal))
-        {
-            if (kept.TryGetValue(line, out var queue) && queue.TryDequeue(out var note))
-                sb.Append(string.Concat(note.Select(l => l + "\n")));
-            else if (notes is not null && notes.TryGetValue(line, out var fresh) && fresh.Trim().Length > 0)
-                sb.Append(string.Concat(fresh.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(l => $"# {l.Trim()}".TrimEnd() + "\n")));
-            sb.Append(line).Append('\n');
-        }
-
-        return sb.ToString();
+        return (preamble, kept);
     }
+
+    private static bool IsCommit(string value) =>
+        value.Length is >= 7 and <= 64 && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     /// <summary>Spaces, backslashes, colons and control characters as <c>\uXXXX</c>, so a path or name stays one token.</summary>
     public static string Escape(string text)
