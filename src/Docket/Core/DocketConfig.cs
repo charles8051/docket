@@ -46,7 +46,7 @@ public sealed record DocketConfig(
         Raw? raw;
         try
         {
-            raw = JsonSerializer.Deserialize<Raw>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
+            raw = JsonSerializer.Deserialize(json, DocketJson.Config.Raw);
         }
         catch (JsonException ex)
         {
@@ -113,7 +113,7 @@ public sealed record DocketConfig(
         && path.Split('/', '\\').All(segment => segment != "..")
         && path.Split('/', '\\').Any(segment => segment.Length > 0 && segment != ".");
 
-    private sealed record Raw(
+    internal sealed record Raw(
         bool? RequireFrontmatter,
         string? Baseline,
         List<RawExemption>? FrontmatterExempt,
@@ -123,9 +123,9 @@ public sealed record DocketConfig(
         string? Reviewed
     );
 
-    private sealed record RawType(bool? Decisions);
+    internal sealed record RawType(bool? Decisions);
 
-    private sealed record RawExemption(string? Path, string? Reason);
+    internal sealed record RawExemption(string? Path, string? Reason);
 
-    private sealed record RawRule(string? Path, string? Type);
+    internal sealed record RawRule(string? Path, string? Type);
 }

@@ -42,10 +42,15 @@ jobs:
       - uses: actions/checkout@v6
       - uses: ./
 
-  # The self-contained single-file build the release ships, run on this repository's docs. Release-only breakage, such
-  # as reflection a single-file host cannot do, shows here on the pull request rather than on a tag.
+  # The native AOT build the release ships for Linux, run on this repository's docs. Release-only breakage, such as
+  # reflection a native binary cannot do, shows here on the pull request rather than on a tag.
   release-build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -53,10 +58,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      - run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - run: >
-          dotnet publish src/Docket/Docket.csproj --configuration Release --runtime linux-x64
-          --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
-          -p:InvariantGlobalization=true -p:DebugType=none --output out
+          dotnet publish src/Docket/Docket.csproj --configuration Release --runtime ${{ matrix.rid }}
+          -p:PublishAot=true -p:InvariantGlobalization=true -p:DebugType=none --output out
       - run: out/docket check --errors-only --repo .
 
   # The action from source on a self-hosted runner, as a self-hosted consumer runs it: unprivileged, with the SDK

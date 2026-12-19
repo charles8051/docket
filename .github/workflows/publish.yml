@@ -62,8 +62,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: linux-arm64, os: ubuntu-latest }
+          - { rid: linux-x64, os: ubuntu-latest, aot: true }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, aot: true }
           - { rid: win-x64, os: ubuntu-latest }
           - { rid: osx-x64, os: macos-latest }
           - { rid: osx-arm64, os: macos-latest }
@@ -74,11 +74,16 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      # Self-contained, so the action needs no .NET on the runner. Not trimmed: YAML parsing uses reflection.
+      # Linux builds are native AOT: one small file that starts without a runtime. Native AOT links with the platform's
+      # toolchain and does not cross-compile, so arm64 builds on an arm64 runner. The rest are self-contained single
+      # files, not trimmed: the AOT analyzers keep the code free of reflection, but only these builds are held to it.
+      - name: Install the native toolchain
+        if: matrix.aot
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - name: Publish
         run: >
           dotnet publish src/Docket/Docket.csproj --configuration Release --runtime ${{ matrix.rid }}
-          --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          ${{ matrix.aot && '-p:PublishAot=true' || '--self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true' }}
           -p:InvariantGlobalization=true -p:DebugType=none --output out
       - name: Archive
         # tar.gz on every platform, so one extraction path works everywhere, Git Bash on Windows included.

@@ -61,7 +61,7 @@ public static partial class DocParser
         object? root;
         try
         {
-            root = new DeserializerBuilder().Build().Deserialize<object>(yaml);
+            root = new StaticDeserializerBuilder(new DocketYaml()).Build().Deserialize<object>(yaml);
         }
         catch (YamlException ex)
         {
