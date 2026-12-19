@@ -249,48 +249,66 @@ public static partial class Worklist
         return sb.ToString();
     }
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     /// <summary>JSON lines: the instructions, one per open citation, one per known one, then the counts.</summary>
     public static string RenderJson(string instructions, string command, IReadOnlyList<Row> rows, IReadOnlyList<KnownRow> known, Counts counts)
     {
-        var lines = new List<object> { new { instructions = Normalize(instructions), review = command } };
-        lines.AddRange(rows.Select(row => (object)new
-        {
-            decision = row.Item.Site.Decision,
-            doc = row.Item.Site.Pair.DocPath,
-            decisionHash = row.Item.Site.Finding.DecisionHash,
-            path = row.Item.Site.Path,
-            line = row.Item.Site.Line,
-            target = row.Target,
-            why = row.Item.Why,
-            previous = row.Item.Previous is { } p
-                ? new { verdict = p.Verdict, note = row.Note, by = p.By, rev = p.Rev, unreachable = row.Unreachable }
-                : null,
-            diffFrom = row.CodeDiff is null && row.DecisionDiff is null ? null : row.DiffFrom,
-            codeDiff = row.CodeDiff,
-            decisionDiff = row.DecisionDiff,
-            code = row.Code,
-            section = row.Section,
-        }));
-        lines.AddRange(known.Select(k => (object)new
-        {
-            known = true,
-            decision = k.Judged.Site.Decision,
-            path = k.Judged.Site.Path,
-            line = k.Judged.Site.Line,
-            verdict = k.Judged.Entry.Verdict,
-            note = k.Note,
-            by = k.Judged.Entry.By,
-            rev = k.Judged.Entry.Rev,
-        }));
-        lines.Add(new { summary = counts });
-        return string.Concat(lines.Select(l => JsonSerializer.Serialize(l, Json) + "\n"));
+        var lines = new List<string> { Line(new InstructionsLine(Normalize(instructions), command), DocketJson.Lines.InstructionsLine) };
+        lines.AddRange(rows.Select(row => Line(
+            new RowLine(
+                row.Item.Site.Decision,
+                row.Item.Site.Pair.DocPath,
+                row.Item.Site.Finding.DecisionHash,
+                row.Item.Site.Path,
+                row.Item.Site.Line,
+                row.Target,
+                row.Item.Why,
+                row.Item.Previous is { } p ? new PreviousLine(p.Verdict, row.Note, p.By, p.Rev, row.Unreachable) : null,
+                row.CodeDiff is null && row.DecisionDiff is null ? null : row.DiffFrom,
+                row.CodeDiff,
+                row.DecisionDiff,
+                row.Code,
+                row.Section),
+            DocketJson.Lines.RowLine)));
+        lines.AddRange(known.Select(k => Line(
+            new KnownLine(
+                true,
+                k.Judged.Site.Decision,
+                k.Judged.Site.Path,
+                k.Judged.Site.Line,
+                k.Judged.Entry.Verdict,
+                k.Note,
+                k.Judged.Entry.By,
+                k.Judged.Entry.Rev),
+            DocketJson.Lines.KnownLine)));
+        lines.Add(Line(new SummaryLine(counts), DocketJson.Lines.SummaryLine));
+        return string.Concat(lines);
     }
+
+    private static string Line<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info) => JsonSerializer.Serialize(value, info) + "\n";
+
+    // The shapes of the JSON lines. Property order is the order written.
+    public sealed record InstructionsLine(string Instructions, string Review);
+
+    public sealed record PreviousLine(string Verdict, string? Note, string By, string Rev, bool Unreachable);
+
+    public sealed record RowLine(
+        string Decision,
+        string Doc,
+        string DecisionHash,
+        string Path,
+        int Line,
+        string Target,
+        string Why,
+        PreviousLine? Previous,
+        string? DiffFrom,
+        string? CodeDiff,
+        string? DecisionDiff,
+        string? Code,
+        string? Section);
+
+    public sealed record KnownLine(bool Known, string Decision, string Path, int Line, string Verdict, string? Note, string By, string Rev);
+
+    public sealed record SummaryLine(Counts Summary);
 
     /// <summary><paramref name="value"/> as one shell argument, quoted only when it needs to be.</summary>
     public static string Quote(string value) => value.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '&' or ';' or '(' or ')')

@@ -358,7 +358,7 @@ try
 
     if (graphOut is not null)
     {
-        var json = JsonSerializer.Serialize(graph, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+        var json = JsonSerializer.Serialize(graph, DocketJson.Graph.DocGraph);
         File.WriteAllText(graphOut, json);
     }
 
